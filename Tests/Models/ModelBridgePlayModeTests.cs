@@ -64,6 +64,35 @@ namespace OneJS.Tests.Models {
             Assert.That(RenderSettings.fog, Is.False);
         }
 
+        // A cart that turns the flat reflection off leaves the next cart the scene's own: the bridge
+        // captures reflectionIntensity with the rest of the lighting and puts it back on dispose.
+        [UnityTest]
+        public IEnumerator PlayMode_GivesTheFlatReflectionBack() {
+            var was = RenderSettings.reflectionIntensity;
+            RenderSettings.reflectionIntensity = 0.7f;
+            try {
+                ModelBridge.BeginScene();
+                ModelBridge.SetFlatReflection(false);
+                yield return null;
+                Assert.That(RenderSettings.reflectionIntensity, Is.EqualTo(0f));
+                ModelBridge.SetFlatReflection(true);
+                Assert.That(RenderSettings.reflectionIntensity, Is.EqualTo(0.7f), "on again is the scene's own value, not 1");
+                ModelBridge.SetFlatReflection(false);
+
+                ModelBridge.DisposeAll();
+                yield return null;
+                Assert.That(RenderSettings.reflectionIntensity, Is.EqualTo(0.7f), "a cart's \"none\" leaked into the next cart");
+
+                ModelBridge.BeginScene();
+                ModelBridge.SetSun(true, 0, -1, 1, 1, 1, 1, 1, false);
+                yield return null;
+                Assert.That(RenderSettings.reflectionIntensity, Is.EqualTo(0.7f));
+            } finally {
+                ModelBridge.DisposeAll();
+                RenderSettings.reflectionIntensity = was;
+            }
+        }
+
         [UnityTest]
         public IEnumerator PlayMode_LeavesRenderTextureCamerasRunning() {
             var offscreen = new GameObject("Minimap").AddComponent<Camera>();

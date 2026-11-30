@@ -199,6 +199,7 @@ namespace OneJS.Models {
             public Color fogColor;
             public float fogStart, fogEnd, fogDensity, fogHeightBase, fogThickness;
             public Light sun;
+            public float reflectionIntensity;
 
             public static Lighting Capture() => new Lighting {
                 mode = RenderSettings.ambientMode, probe = RenderSettings.ambientProbe,
@@ -207,7 +208,7 @@ namespace OneJS.Models {
                 fog = RenderSettings.fog, fogMode = RenderSettings.fogMode, fogColor = RenderSettings.fogColor,
                 fogStart = RenderSettings.fogStartDistance, fogEnd = RenderSettings.fogEndDistance,
                 fogDensity = RenderSettings.fogDensity, fogHeightBase = ModelFog.HeightBase, fogThickness = ModelFog.HeightThickness,
-                sun = RenderSettings.sun,
+                sun = RenderSettings.sun, reflectionIntensity = RenderSettings.reflectionIntensity,
             };
 
             public void Restore() {
@@ -226,6 +227,7 @@ namespace OneJS.Models {
                 ModelFog.HeightBase = fogHeightBase;
                 ModelFog.HeightThickness = fogThickness;
                 RenderSettings.sun = sun;
+                RenderSettings.reflectionIntensity = reflectionIntensity;
             }
         }
 
@@ -1024,6 +1026,19 @@ namespace OneJS.Models {
             RenderSettings.ambientEquatorColor = Color.Lerp(sky, ground, 0.5f) * intensity;
             RenderSettings.ambientGroundColor = ground * intensity;
             RenderSettings.ambientProbe = HemisphereProbe(sky, ground, intensity);
+        }
+
+        /// <summary>
+        /// Whether lit surfaces reflect the ambient's flat average colour (onejs-play's
+        /// `scene.reflections` "none" turns it off): every lit surface, however rough, adds a little
+        /// of it, which greys a warm material in shade. Off sets RenderSettings.reflectionIntensity
+        /// to 0, and on gives back the value the scene had before the bridge changed it. A sky the
+        /// cart reflects (SetSkyReflect) is not scaled by it. Play mode only, as SetAmbient is.
+        /// </summary>
+        public static void SetFlatReflection(bool on) {
+            if (!Playing) return;
+            Save();
+            RenderSettings.reflectionIntensity = on ? _saved.Value.reflectionIntensity : 0;
         }
 
         /// <summary>
