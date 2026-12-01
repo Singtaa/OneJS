@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using OneJS.Models;
+using OneJS.Utils;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -43,7 +44,7 @@ namespace OneJS.Tests.Models {
 
         [Test]
         public void AnActor_IsLitByItsOwnLight_AndGoesBackToTheScenesWhenCleared() {
-            foreach (var light in Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude)) light.enabled = false;
+            foreach (var light in FindCompat.FindObjectsByType<Light>()) light.enabled = false;
             int model = ModelBridge.CreateMesh(true, false, false, 1, 1, 1, 1);
             Assert.That(ModelBridge.SetMesh(model, Square, TwoTriangles, Toward, null, null), Is.Empty);
             int actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
