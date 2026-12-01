@@ -87,6 +87,11 @@ const __releasedHandles = new Set();
 // (__releaseAllHandles, called from QuickJSContext.Dispose).
 const __heldHandles = new Map();
 
+// Set once __releaseAllHandles has given every count back. A WebGL realm outlives
+// qjs_destroy, so its registry callbacks and releaseObject can still run: they
+// must not release a handle a second time.
+let __handlesGivenBack = false;
+
 function __holdHandle(handle) {
     __heldHandles.set(handle, (__heldHandles.get(handle) || 0) + 1);
 }
@@ -110,6 +115,7 @@ function __releaseAllHandles() {
         released += count;
     }
     __heldHandles.clear();
+    __handlesGivenBack = true;
     return released;
 }
 
@@ -155,6 +161,7 @@ const __handleRegistry = new FinalizationRegistry((handle) => {
     __proxyCache.delete(handle);
     __viewCache.delete(handle);
 
+    if (__handlesGivenBack) return;
     // Skip if already released manually or handle is invalid
     if (handle <= 0 || __releasedHandles.has(handle)) {
         __releasedHandles.delete(handle); // Clean up the tracking set
@@ -195,6 +202,7 @@ function __cleanupHandle(handle) {
  * Manually release a C# object. Safe to call multiple times.
  */
 function releaseObject(obj) {
+    if (__handlesGivenBack) { if (obj && obj.__csHandle) obj.__csHandle = 0; return; }
     if (obj && typeof obj.__csHandle === "number" && obj.__csHandle > 0) {
         const handle = obj.__csHandle;
         if (!__releasedHandles.has(handle)) {

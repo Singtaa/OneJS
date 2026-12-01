@@ -206,7 +206,7 @@ namespace OneJS {
             try {
                 Eval("globalThis.__releaseAllHandles && __releaseAllHandles()", "dispose.js");
             } catch (Exception ex) {
-                Debug.LogWarning($"[QuickJSContext] Could not release this context's handles on dispose: {ex.Message}");
+                OneJSLog.Exception("[QuickJSContext] Could not release this context's handles on dispose", ex);
             }
         }
 
