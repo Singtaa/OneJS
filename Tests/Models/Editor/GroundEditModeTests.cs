@@ -431,6 +431,121 @@ namespace OneJS.Tests.Models {
             }
         }
 
+        // A triplanar layer on a steep face takes its picture from the side alone: a face at 65
+        // degrees or steeper gave the projection from above 4.5% and 1.7%, which drew that picture
+        // stretched down the wall at 2.4 and 2.9 times its length. The control at 45 degrees is
+        // the instrument seeing both projections, so a measure that saw only one could not pass.
+        [TestCase(45f, 0.45f, 0.55f)]
+        [TestCase(65f, 0f, 0.01f)]
+        [TestCase(70f, 0f, 0.01f)]
+        public void Splat_Triplanar_ASteepFaceTakesNothingFromAbove(float slope, float least, float most) {
+            float r = slope * Mathf.Deg2Rad;
+            // Bands across v: from above a pixel reads the band at its z, from the front at its y.
+            var (above, front) = ProjectionShares(new Vector3(0, Mathf.Cos(r), -Mathf.Sin(r)), false);
+            TestContext.Out.WriteLine($"{slope} degrees: above {above:0.0000}, front {front:0.0000}");
+            Assert.That(above, Is.InRange(least, most), $"the share from above on a face at {slope} degrees");
+        }
+
+        // A wall turning between two axes, as round a column, shows two pictures at once only near
+        // the diagonal, where any blend must: 12 degrees off it the weaker gave 15%, a second grid
+        // drawn over a third of the way round. At the diagonal itself the two are even, the control.
+        [TestCase(45f, 0.45f, 0.55f)]
+        [TestCase(33f, 0f, 0.05f)]
+        [TestCase(57f, 0f, 0.05f)]
+        public void Splat_Triplanar_AWallShowsTwoPicturesOnlyNearTheDiagonal(float turn, float least, float most) {
+            float r = turn * Mathf.Deg2Rad;
+            // Bands across u: from the side a pixel reads the band at its z, from the front at its x.
+            var (side, front) = ProjectionShares(new Vector3(-Mathf.Sin(r), 0, -Mathf.Cos(r)), true);
+            TestContext.Out.WriteLine($"{turn} degrees round: side {side:0.0000}, front {front:0.0000}");
+            Assert.That(Mathf.Min(side, front), Is.InRange(least, most), $"the weaker of the two side projections {turn} degrees round");
+        }
+
+        // How much of a triplanar layer two projections give on a flat face 38 m square facing
+        // `normal`, drawn unlit to a float target from 30 m in front of it. The layer is a white
+        // band and a black one, 4 m a repeat, across u (`acrossU`, read from the side at z and from
+        // the front at x) or across v (from above at z, from the front at y), so a pixel's colour is
+        // the sum of the shares of the projections that read white there, each known from where the
+        // pixel's ray meets the face. Where only one reads white measures its share, scaled between
+        // the pixels where neither and both do. The face's centre sits where each pair of bands
+        // overlaps by a metre, and pixels within 0.2 m of an edge are passed over, so the texture's
+        // filtering cannot blur the answer.
+        static (float first, float second) ProjectionShares(Vector3 normal, bool acrossU) {
+            const int size = 256;
+            const float repeat = 4, half = 20, margin = 0.05f;
+            var bands = new Texture2D(64, 64, TextureFormat.RGBA32, false) { hideFlags = HideFlags.DontSave };
+            var pixels = new Color[64 * 64];
+            for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 64; x++)
+                    pixels[y * 64 + x] = ((acrossU ? x : y) < 32) ? Color.white : Color.black;
+            bands.SetPixels(pixels);
+            bands.Apply();
+            var target = new RenderTexture(size, size, 24, RenderTextureFormat.ARGBFloat);
+            var camera = new GameObject("Test Camera").AddComponent<Camera>();
+            var read = new Texture2D(size, size, TextureFormat.RGBAFloat, false);
+            int actor = 0;
+            try {
+                normal = normal.normalized;
+                var centre = new Vector3(100, 52, 81);
+                var along = Vector3.Cross(normal, Vector3.up).normalized;
+                var across = Vector3.Cross(along, normal);
+                var corners = new[] { centre - along * half - across * half, centre + along * half - across * half,
+                    centre + along * half + across * half, centre - along * half + across * half };
+                int model = ModelBridge.CreateMesh(true, false, true, 1, 1, 1, 1);
+                Assert.That(ModelBridge.SetMeshSplat(model, bands, null, null, null, 1, 1, 0), Is.Empty);
+                // Both windings, so the face draws whichever way the camera sees it.
+                var indices = new uint[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };
+                Assert.That(ModelBridge.SetMesh(model, corners, indices, Enumerable.Repeat(normal, 4).ToArray(), null, Corners, new float[] { 1, 1, 1, 1 }), Is.Empty);
+                Assert.That(ModelBridge.SetMeshSplatTriplanar(model, repeat, 0, 0, 0), Is.Empty);
+                actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
+                ModelBridge.MaterialOf(model).SetFloat("_Unlit", 1);
+                camera.transform.position = centre + normal * 30;
+                camera.transform.LookAt(centre, across);
+                camera.fieldOfView = 60;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = Color.magenta;
+                camera.targetTexture = target;
+                camera.Render();
+                var was = RenderTexture.active;
+                RenderTexture.active = target;
+                read.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+                RenderTexture.active = was;
+
+                // Whether a projection reads the white band at `t` metres, and how far from an edge in repeats.
+                static bool White(float t) => Mathf.Repeat(t / repeat, 1) < 0.5f;
+                static float Edge(float t) => Mathf.Abs(Mathf.Repeat(t / repeat * 2 + 0.5f, 1) - 0.5f) / 2;
+                var sums = new float[4];
+                var counts = new int[4];
+                var plane = new Plane(normal, centre);
+                for (int y = 0; y < size; y++) {
+                    for (int x = 0; x < size; x++) {
+                        var ray = camera.ScreenPointToRay(new Vector3(x + 0.5f, y + 0.5f, 0));
+                        if (!plane.Raycast(ray, out float d)) continue;
+                        var p = ray.GetPoint(d);
+                        var local = p - centre;
+                        if (Mathf.Abs(Vector3.Dot(local, along)) > half - 1 || Mathf.Abs(Vector3.Dot(local, across)) > half - 1) continue;
+                        float a = p.z, b = acrossU ? p.x : p.y;
+                        if (Mathf.Min(Edge(a), Edge(b)) < margin) continue;
+                        int combo = (White(a) ? 1 : 0) | (White(b) ? 2 : 0);
+                        sums[combo] += read.GetPixel(x, y).g;
+                        counts[combo]++;
+                    }
+                }
+                float Mean(int combo) {
+                    Assert.That(counts[combo], Is.GreaterThan(50), $"pixels where the projections read white as {combo}");
+                    return sums[combo] / counts[combo];
+                }
+                float none = Mean(0), both = Mean(3);
+                Assert.That(both - none, Is.GreaterThan(0.9f), $"white over black on the face: {both:0.000} and {none:0.000}");
+                return ((Mean(1) - none) / (both - none), (Mean(2) - none) / (both - none));
+            } finally {
+                if (actor != 0) ModelBridge.Destroy(actor);
+                Object.DestroyImmediate(camera.gameObject);
+                Object.DestroyImmediate(read);
+                Object.DestroyImmediate(bands);
+                target.Release();
+            }
+        }
+
         // An actor of the model, unlit, drawn at 32 by 32 from straight in front: the colour at its centre.
         static Color Draw(int model) {
             var target = new RenderTexture(32, 32, 24);

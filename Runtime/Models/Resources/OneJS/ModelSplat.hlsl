@@ -12,13 +12,17 @@ half4 SplatWeights(half4 weights) {
 }
 
 // How much of a triplanar layer each projection gives at a surface facing `normalWS`: from the
-// side (x), from above (y) and from the front (z). Sharpened by the fourth power, so a face
-// takes its nearest plane and blends only near 45 degrees; a plane under 0.01 is dropped
-// and the rest renormalised. In float: at half precision FXC kept step's compare as an all-ones
-// mask in a half register, which reaches WebGL 2 as a float holding a NaN's bits that a GPU may
-// rewrite (ShaderWebGL2NaNTests).
+// side (x), from above (y) and from the front (z). Sharpened by the eighth power, so a face
+// takes its nearest plane and blends only within about 10 degrees of 45: a face at 65 degrees
+// takes nothing from above, where the fourth power gave it 4.5% of a picture stretched down the
+// wall, and a wall turning round a column shows two pictures (the weaker at 5% or more) over
+// 23% of the way round rather than 43%. A plane under 0.01 is dropped and the rest
+// renormalised. In float: at half precision FXC kept step's compare as an all-ones mask in a
+// half register, which reaches WebGL 2 as a float holding a NaN's bits that a GPU may rewrite
+// (ShaderWebGL2NaNTests).
 float3 SplatPlanes(float3 normalWS) {
     float3 w = abs(normalize(normalWS));
+    w *= w;
     w *= w;
     w *= w;
     w /= dot(w, 1);
