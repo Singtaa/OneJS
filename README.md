@@ -108,6 +108,19 @@ one on a GameObject named `App`. A project with no saved scene gets
 `ProjectSetup.InitializeRunner(runner)` for one runner; it returns the working
 directory to build.
 
+To see the result without a display, run each app in the scene headless:
+
+```bash
+unity run <project> -- -executeMethod OneJS.Editor.ProjectSetup.Verify -verifyClick "Play"
+```
+
+It logs the texts and element types on screen and every error logged, writes
+`Logs/OneJS/Verify/verify.json` and a picture of each app, and exits non-zero
+when an app cannot start, renders nothing, logs an error, or has no button
+reading the `-verifyClick` text. `-verifySize`, `-verifyRunner` and
+`-verifyOut` are optional. Leave out `-nographics`: batch mode opens no window,
+and without a graphics device there is no picture.
+
 ## Quick Start
 
 1. Add the `JSRunner` component to a GameObject in a saved scene

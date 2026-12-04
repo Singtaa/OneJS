@@ -99,6 +99,14 @@ namespace OneJS.Editor {
             s_UpdatePanels.Invoke(null, null);
             EnsureRenderTree();
 
+            // The panel draws over what the texture holds and a PanelSettings rarely clears, so an
+            // element that unmounted stayed in every later frame: a menu under the HUD that replaced
+            // it. Nothing sits behind an offscreen panel, so each frame starts transparent.
+            var previous = RenderTexture.active;
+            RenderTexture.active = _rt;
+            GL.Clear(true, true, Color.clear);
+            RenderTexture.active = previous;
+
             // RenderPanel bypasses the offscreen-list filtering that can skip a
             // freshly reassigned panel on its first frame; fall back if it moved.
             if (s_RenderPanel != null) {

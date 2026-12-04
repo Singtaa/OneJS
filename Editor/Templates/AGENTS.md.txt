@@ -13,6 +13,8 @@ Inside the Unity editor the watcher is started automatically (during Play mode a
 
 `npm run build` + `npm run typecheck` are the fastest way to validate changes without touching the Unity editor. JS runtime errors appear in the Unity Console.
 
+To see the UI without a display, close the editor and run `unity run <project> -- -executeMethod OneJS.Editor.ProjectSetup.Verify` (add `-verifyClick "Play"` to press a button). It logs the texts on screen and any errors, exits non-zero when the app fails, and writes a picture of each app to `Logs/OneJS/Verify/`: open it, since a layout zero pixels tall still has all its texts. Leave out `-nographics`, which takes the picture away.
+
 ## Rules
 
 - The entry point is `index.tsx` and it must end with `render(<App />, __root)`.

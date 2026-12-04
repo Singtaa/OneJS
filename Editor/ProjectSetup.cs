@@ -17,7 +17,7 @@ namespace OneJS.Editor {
     /// <code>unity run . -- -nographics -executeMethod OneJS.Editor.ProjectSetup.Initialize</code>
     /// then <c>npm install &amp;&amp; npm run build</c> in the working directory it logs.
     /// </summary>
-    public static class ProjectSetup {
+    public static partial class ProjectSetup {
         /// <summary>The GameObject a new runner goes on. Its name is also the app folder's.</summary>
         public const string DefaultAppName = "App";
 

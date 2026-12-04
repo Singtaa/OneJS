@@ -843,7 +843,7 @@ namespace OneJS {
         /// Whether this runner has what it needs to run: an app under Assets in a valid project
         /// folder, or a Panel Settings and a cart name that resolves to exactly one cart.
         /// </summary>
-        bool CanRun => IsCart
+        internal bool CanRun => IsCart
             ? _panelSettings != null && CartFolder != null
             : _panelSettings != null && IsPanelSettingsInValidProjectFolder();
 
@@ -1773,7 +1773,7 @@ namespace OneJS {
                 UnityEditor.EditorApplication.update -= PreviewAutoStartTick;
         }
 
-        void TryStartEditModePreview() {
+        internal void TryStartEditModePreview() {
             if (this == null || Application.isPlaying) return;
             if (_editModePreviewActive) return;
             if (!CanRun) return;

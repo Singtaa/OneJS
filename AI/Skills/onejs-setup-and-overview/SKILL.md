@@ -5,14 +5,14 @@ metadata:
   asset: "OneJS"
   publisher: "DragonGround"
   asset-version: "3.9.19"
-  skill-version: "1.19.2"
+  skill-version: "1.20.0"
   unity: "6000.3+"
   render-pipelines: "Built-in, URP, HDRP"
   category: "tools/gui"
   asset-store-url: "https://assetstore.unity.com/packages/tools/gui/onejs-221317"
   documentation-url: "https://onejs.com/docs"
   support-url: "https://discord.gg/dwnYFte6SF"
-  last-verified: "2026-11-26"
+  last-verified: "2026-12-03"
 ---
 
 # Set Up a OneJS Project
@@ -256,94 +256,31 @@ Confirm the work without asking a human to look at the screen:
 
 ### Proving the UI actually rendered
 
-The checks above prove the bundle built, not that React mounted anything. To prove
-that without a human looking at the Game view, drive edit-mode preview from a
-temporary editor script and read the live tree off the UIDocument. This works in
-batch mode and does not need a Scene view, a graphics device, a selection, or Play
-mode.
-
-Preconditions: `runner.HasBundle` is true, `runner.IsPanelSettingsInValidProjectFolder()`
-is true, and the script opens the scene containing the runner itself.
-
-```csharp
-using System.Text;
-using OneJS;
-using UnityEditor;
-using UnityEditor.SceneManagement;
-using UnityEngine;
-using UnityEngine.UIElements;
-
-public static class OneJSVerify {
-    static JSRunner _runner;
-    static int _frames, _runningAt = -1;
-
-    public static void Run() {
-        EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
-        _runner = Object.FindFirstObjectByType<JSRunner>();
-        if (_runner == null) { Debug.LogError("[Verify] no JSRunner"); EditorApplication.Exit(1); return; }
-        EditorApplication.update += Tick;
-    }
-
-    static void Tick() {
-        _frames++;
-        if (_runningAt < 0 && _runner.IsRunning) _runningAt = _frames;
-        if (_frames > 4000) { Finish(1, "runner never started"); return; }  // required, this is the timeout
-        if (_runningAt < 0) return;
-        if (_frames < _runningAt + 100) return;                            // let React commit
-
-        var root = _runner.GetComponent<UIDocument>()?.rootVisualElement;
-        if (root == null) { Finish(1, "no rootVisualElement"); return; }
-
-        var sb = new StringBuilder();
-        Dump(root, 0, sb);
-        Debug.Log("[Verify] UI TREE:\n" + sb);
-        Finish(0, "ok");
-    }
-
-    static void Dump(VisualElement e, int depth, StringBuilder sb) {
-        var text = e is TextElement te ? $" \"{te.text}\"" : "";
-        sb.AppendLine($"{new string(' ', depth * 2)}{e.GetType().Name}{text}");
-        foreach (var c in e.Children()) Dump(c, depth + 1, sb);
-    }
-
-    static void Finish(int code, string msg) {
-        EditorApplication.update -= Tick;
-        Debug.Log($"[Verify] RESULT({code}): {msg} after {_frames} frames");
-        EditorApplication.Exit(code);
-    }
-}
-```
-
-Invoke it **without `-quit`**:
+The checks above prove the bundle built, not that React mounted anything or that it
+looks right. `ProjectSetup.Verify` runs each app in the scene the way edit-mode
+preview does, with no window, and reports what is on screen. Close the editor first:
 
 ```bash
-<editor> -batchmode -projectPath "$PWD" -executeMethod OneJSVerify.Run -logFile "$PWD/Logs/verify.log"
+unity run <project> -- -executeMethod OneJS.Editor.ProjectSetup.Verify -verifyClick "Play"
 ```
 
-**Adding `-quit` silently breaks this check.** The script pumps
-`EditorApplication.update` and exits itself. With `-quit`, Unity tears down as soon
-as `Run()` returns, before `update` ever fires, and you get exit code 0 with no
-tree: a false pass, which is worse than no check. The frame cap is equally
-mandatory, since without it a runner that never starts hangs the build forever.
+Without Unity's CLI:
 
-Gate on `IsRunning` rather than a fixed frame count. In practice it is true on the
-first `update` callback, so a large fixed wait is dead time on a fast machine and
-still a gamble on a slow one.
-
-Expected output is the rendered hierarchy, which is what proves React committed:
-
-```
-UIDocumentRootElement
-  VisualElement
-    Label "YOUR GAME"
-    Button "START"
-    Button "SETTINGS"
+```bash
+<editor> -batchmode -quit -projectPath <project> -executeMethod OneJS.Editor.ProjectSetup.Verify -logFile -
 ```
 
-Verified on Unity 6000.5.2f1, macOS, one JSRunner in the scene, with and without
-`-nographics`. The state gate and the frame cap are what make it portable; treat
-other editor versions, other platforms, and scenes with several runners as
-untested rather than guaranteed.
+It logs a summary per runner (element count, panel size, element types, every text on
+screen, every error logged while it ran) and writes `Logs/OneJS/Verify/verify.json`
+plus `{runner}.png`, a picture of the panel at 1280x720. **Open the picture**: a
+menu laid out zero pixels tall still has all its texts. `-verifyClick "<text>"`
+clicks the button with that text and adds the texts and a picture after the click.
+`-verifySize 1920x1080`, `-verifyRunner <name>` and `-verifyOut <dir>` are optional.
+
+Leave out `-nographics`: batch mode opens no window anyway, and without a graphics
+device there is no picture (the summary says so; texts, clicks and errors are still
+checked). A non-zero exit means a runner could not start, rendered no elements, a
+click found no button, or the app logged an error; the summary says which.
 
 ## API quick reference
 
@@ -355,6 +292,7 @@ untested rather than guaranteed.
 | `JSRunner.SetCart(string)` | Method | Links the runner to a root cart by name, or back to its app with null. Editor only. |
 | `OneJS.Editor.ProjectSetup.Initialize()` | Static method | Initialize Project for `-executeMethod`: picks or creates the scene and runner, saves, throws when it cannot. |
 | `OneJS.Editor.ProjectSetup.InitializeRunner(JSRunner)` | Static method | What the button does to one runner, short of npm. Returns the working directory, or null after logging why. |
+| `OneJS.Editor.ProjectSetup.Verify()` | Static method | For `-executeMethod`: runs each app in the scene headless and reports its texts, element types, errors and a picture. Throws when one fails. |
 | `JSRunner.AddMissingDefaultFiles()` | Method | Adds the scaffold templates the runner's default file list lacks, keeping every entry it has. What Initialize Project calls. |
 | `JSRunner.PopulateDefaultFiles()` | Method | Replaces the runner's default file list with the scaffold templates: Reset to Defaults. |
 | `JSRunner.EnsureProjectFolderAndAssets(bool)` | Method | Creates the project folder, PanelSettings, and UIDocument.uxml. |

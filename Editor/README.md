@@ -12,6 +12,7 @@ Editor scripts for OneJS Unity integration.
 | `MoveToProjectRoot.cs` | Move to Project Root: moves an app whose `~` holds an `oj.json` to the project root and links its runners by name (see Cart runners below) |
 | `JSRunnerEditor.Move.cs` | The legacy inspector's offer to move such an app, shown only when its `~` holds an `oj.json` |
 | `ProjectSetup.cs` | Initialize Project as a call: `Initialize()` for `-executeMethod` (picks or creates the scene and runner, saves in batch mode, throws on failure), `InitializeRunner(runner)` for one runner, which the inspector button also calls |
+| `ProjectVerify.cs` | `ProjectSetup.Verify()` for `-executeMethod`: runs each runner in the scene through edit-mode preview on an `OffscreenPanelRenderer` and `VirtualClock`, optionally clicks a button by its text, and writes texts, element types, logged errors and a picture per runner to `Logs/OneJS/Verify/` (no picture on the null graphics device). Throws when a runner fails |
 | `JSRunnerAutoWatch.cs` | Auto-starts file watchers on Play mode entry |
 | `JSRunnerCleanup.cs` | Tracks JSRunner instances for cleanup bookkeeping |
 | `StyleImportRepair.cs` | Once per project, reimports the .uss, .tss and .uxml files whose import failed while OneJS's old parser shadowed Unity's (#154); a marker in `Library/OneJS` says it ran |
@@ -34,7 +35,7 @@ Editor scripts for OneJS Unity integration.
 | `AISkillsInstaller.cs` | **Tools > OneJS > Install AI Skills**: copies `AI/Skills/` into the project's `.claude/skills/`, never overwriting an edited skill without asking |
 | `OneJSPackage.cs` | `OneJSPackage.Root()`: where the package is, for every install shape (Package Manager, a clone anywhere under Assets, the Asset Store); editor code reading a file the package ships resolves it here |
 | `Recording/PanelRecorder.cs` | Renders a running JSRunner's UI to an mp4 by frame-stepping it on `VirtualClock` (see below) |
-| `Recording/OffscreenPanelRenderer.cs` | Draws a PanelSettings' panel into an offscreen RenderTexture at an exact size |
+| `Recording/OffscreenPanelRenderer.cs` | Draws a PanelSettings' panel into an offscreen RenderTexture at an exact size, cleared to transparent each frame; used by `PanelRecorder` and `ProjectSetup.Verify` |
 | `Recording/InputTrack.cs` | Scripted pointer and keyboard input for a recording (see below) |
 | `Recording/CursorOverlay.cs` | Draws the pointer and click ripples into recorded frames |
 | `Recording/FfmpegLocator.cs` | Locates ffmpeg (well-known paths, then login shell) |
