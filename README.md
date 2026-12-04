@@ -33,6 +33,7 @@ Save the file and the UI hot-reloads in the editor, in both Edit mode and Play m
 - **One-click setup**: add `JSRunner`, click Initialize Project, start coding
 - **Styling three ways**: USS, CSS Modules, and a built-in Tailwind-style JIT generator (no npm dependency)
 - **Full C# interop**: reach any C# type from JS, with zero-alloc fast paths for per-frame data
+- **The whole Asset Store**: your game is a Unity project, so models, shaders, audio and tools from Unity's Asset Store work in it
 - **Batteries included**: 2D particles, GPU compute bridge, vector drawing, `fetch`, `WebSocket`, `localStorage`
 - **Runs everywhere**: QuickJS on desktop and mobile; the browser's own JIT engine on WebGL
 - **Moddable games**: players can extend your UI with TypeScript and JSX
