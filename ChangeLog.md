@@ -1,5 +1,6 @@
 # Unreleased
 
+- An actor's brightness scales its lit colour before fog
 - Build errors from the editor's watcher show in the Console; no earlier OneJS 3 release showed them
 - The editor's watcher keeps rebuilding after entering Play mode
 - A headless Initialize Project names the scene to open before Play mode

@@ -8,7 +8,7 @@ namespace OneJS.Models {
     /// An actor's own colours: a tint the whole of it is multiplied by, up to four colours
     /// painted through its model's mask (a picture laid out as the model's, whose red, green,
     /// blue and alpha say how much of colours 1 to 4 a texel takes), and a flash added after its
-    /// light.
+    /// light. Brightness scales the lit colour before fog.
     ///
     /// Each coloured actor has a row of six texels (the tint, the four colours, the flash) in one
     /// small texture, and the row's number in its renderers' user value above the shadow bit
@@ -16,7 +16,8 @@ namespace OneJS.Models {
     /// The user value rides in the SRP Batcher's per-draw data, so a thousand differently
     /// coloured actors of one model still batch, which a property block would end: 400 meshes
     /// each with a block measured 807 set-pass calls against 9. Row 0 is no colours at all, what
-    /// every other actor reads. URP only: the built-in pipeline draws an actor as its file has it.
+    /// every other actor reads. A gain other than 1 uses the same row in a separate float texture.
+    /// URP only: the built-in pipeline draws an actor as its file has it.
     /// </summary>
     public static partial class ModelBridge {
         const int ColorsWide = 6;
@@ -26,10 +27,13 @@ namespace OneJS.Models {
         // The user value keeps bit 0 for the shadow, so a row has 31 bits; a texture's height ends it far sooner.
         const int MostColorRows = 8192;
         static readonly int ActorColorsId = Shader.PropertyToID("_OjActorColors");
+        static readonly int ActorBrightnessId = Shader.PropertyToID("_OjActorBrightness");
         static readonly int PaintMaskId = Shader.PropertyToID("_PaintMask");
         static readonly int PaintedId = Shader.PropertyToID("_Painted");
 
         static Texture2D _actorColors;
+        static Texture2D _actorBrightness;
+        static float[] _brightnessRows;
         // The texture's texels, a row an actor; row 0 stays white.
         static Color32[] _colorRows = new Color32[0];
         static int _colorRowsUsed = 1;
@@ -59,6 +63,24 @@ namespace OneJS.Models {
             if (!Finite(r) || !Finite(g) || !Finite(b)) return $"the flash is {r}, {g}, {b}, and is a colour";
             a.flash = new Color(Mathf.Clamp01(r), Mathf.Clamp01(g), Mathf.Clamp01(b), 1);
             return Recolor(a);
+        }
+
+        /// <summary>
+        /// The linear gain on an actor's lit colour before fog. 1, the default, leaves it as lit.
+        /// "" when set, or what was wrong.
+        /// </summary>
+        public static string SetActorBrightness(int actor, float gain) {
+            if (!_actors.TryGetValue(actor, out var a)) return "";
+            if (!Finite(gain) || gain < 0) return $"the actor's brightness is {gain}, and must be finite and non-negative";
+            if (gain == a.brightness) return "";
+            if (gain != 1 && (BuiltInPipeline || !SystemInfo.SupportsTextureFormat(TextureFormat.RFloat))) {
+                return "actor brightness requires URP and support for float textures";
+            }
+            float previous = a.brightness;
+            a.brightness = gain;
+            string problem = Recolor(a);
+            if (problem != "") a.brightness = previous;
+            return problem;
         }
 
         /// <summary>
@@ -117,7 +139,7 @@ namespace OneJS.Models {
 
         // Gives the actor a row, or its row back when it is white all over, and writes its colours there.
         static string Recolor(Actor a) {
-            bool plain = a.colors == null && a.tint == Color.white && a.flash == Color.black;
+            bool plain = a.colors == null && a.tint == Color.white && a.flash == Color.black && a.brightness == 1;
             if (!plain && BuiltInPipeline) {
                 if (!_saidColorsBuiltIn) {
                     _saidColorsBuiltIn = true;
@@ -145,7 +167,15 @@ namespace OneJS.Models {
             int at = a.colorRow * ColorsWide;
             _colorRows[at] = a.tint;
             for (int i = 1; i <= MaskColors; i++) _colorRows[at + i] = a.colors != null && i - 1 < a.colors.Length ? (Color32)a.colors[i - 1] : White;
-            _colorRows[at + FlashTexel] = a.flash;
+            Color32 flash = a.flash;
+            // Alpha is a flag: only a row with a non-default gain samples the float texture.
+            flash.a = a.brightness == 1 ? (byte)255 : (byte)0;
+            _colorRows[at + FlashTexel] = flash;
+            if (a.brightness != 1) {
+                int rows = _colorRows.Length / ColorsWide;
+                if (_brightnessRows == null || _brightnessRows.Length < rows) Array.Resize(ref _brightnessRows, rows);
+                _brightnessRows[a.colorRow] = a.brightness;
+            }
             _colorsChanged = true;
             WatchColors(true);
             return "";
@@ -187,6 +217,16 @@ namespace OneJS.Models {
             }
             _actorColors.SetPixels32(_colorRows);
             _actorColors.Apply(false);
+            if (_brightnessRows == null) return;
+            if (_actorBrightness == null || _actorBrightness.height != _brightnessRows.Length) {
+                if (_actorBrightness != null) Kill(_actorBrightness);
+                _actorBrightness = new Texture2D(1, _brightnessRows.Length, TextureFormat.RFloat, false, true) {
+                    name = "actor brightness", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave,
+                };
+                Shader.SetGlobalTexture(ActorBrightnessId, _actorBrightness);
+            }
+            _actorBrightness.SetPixelData(_brightnessRows, 0);
+            _actorBrightness.Apply(false);
         }
 
         static void StopColors() {
@@ -194,6 +234,10 @@ namespace OneJS.Models {
             if (_actorColors != null) Kill(_actorColors);
             _actorColors = null;
             Shader.SetGlobalTexture(ActorColorsId, null);
+            if (_actorBrightness != null) Kill(_actorBrightness);
+            _actorBrightness = null;
+            _brightnessRows = null;
+            Shader.SetGlobalTexture(ActorBrightnessId, null);
             _colorRows = new Color32[0];
             _colorRowsUsed = 1;
             _freeColorRows.Clear();

@@ -83,12 +83,16 @@ float4 _OjShineOn;
 // share. Multiply takes the lit colour toward twice its picture, so mid grey leaves it as it is;
 // add puts its picture on at 1.4 times its bytes, as the reference game's weapons do. Read at
 // the top mip, since a view normal jumps across an edge and its derivatives with it.
-half3 Shone(half3 color, float3 normalWS, half amount) {
+half3 Shone(half3 color, float3 normalWS, half amount, inout half3 flash) {
     float3 n = mul((float3x3)UNITY_MATRIX_V, normalWS);
     float2 at = saturate(n.xy * 0.5 + 0.5);
     half multiply = (half)(_Shine.y * _OjShineOn.y) * amount;
     half add = (half)(_Shine.x * _OjShineOn.x) * amount;
-    if (multiply > 0) color *= lerp((half3)1, 2 * SAMPLE_TEXTURE2D_LOD(_OjShineMultiply, sampler_OjShineAdd, at, 0).rgb, multiply);
+    if (multiply > 0) {
+        half3 factor = lerp((half3)1, 2 * SAMPLE_TEXTURE2D_LOD(_OjShineMultiply, sampler_OjShineAdd, at, 0).rgb, multiply);
+        color *= factor;
+        flash *= factor;
+    }
     if (add > 0) color += 1.4 * add * SAMPLE_TEXTURE2D_LOD(_OjShineAdd, sampler_OjShineAdd, at, 0).rgb;
     return color;
 }
@@ -246,8 +250,11 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
         half3 emission = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb
             + ModelEdge(cut, _DissolveEdge.rgb);
     #endif
-    // An actor's flash rides with the emission, which both paths add after the light.
-    emission += Flashed();
+    // Flash rides with emission. Keep its contribution for the gain, which scales the rest.
+    half3 flash;
+    float brightness;
+    ActorLightEffects(flash, brightness);
+    emission += flash;
 
     InputData d = (InputData)0;
     d.positionWS = i.positionWS;
@@ -259,7 +266,9 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
     half3 fogColor = _DstBlend == 1 ? (half3)0 : (half3)_OneJSFogColor.rgb * cover;
 
     if (_Unlit > 0.5) {
-        half3 flat = lerp(UnderWaterline(base.rgb + emission, i.positionWS.y, cover), fogColor, fog);
+        half3 flat = base.rgb + emission;
+        if (brightness != 1) flat = ((float3)flat - flash) * brightness + flash;
+        flat = lerp(UnderWaterline(flat, i.positionWS.y, cover), fogColor, fog);
         return half4(flat, OutputAlpha(base.a, IsSurfaceTypeTransparent(_Surface)));
     }
 
@@ -321,9 +330,10 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
         // so all of it shines.
         if (_Shine.x > 0 || _Shine.y > 0) {
             half where = _Surface == 0 && _AlphaClip < 0.5 && _Premultiplied == 0 ? picture.a : (half)1;
-            color.rgb = Shone(color.rgb, d.normalWS, where * ActorShine());
+            color.rgb = Shone(color.rgb, d.normalWS, where * ActorShine(), flash);
         }
     #endif
+    if (brightness != 1) color.rgb = ((float3)color.rgb - flash) * brightness + flash;
     color.rgb = lerp(UnderWaterline(color.rgb, i.positionWS.y, cover), fogColor, fog);
     color.a = OutputAlpha(color.a, IsSurfaceTypeTransparent(_Surface));
     return color;

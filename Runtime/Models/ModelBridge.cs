@@ -166,6 +166,7 @@ namespace OneJS.Models {
             public Color[] colors;
             // Added after its light, black for none: a body flashing bright when struck.
             public Color flash = Color.black;
+            public float brightness = 1;
             // Its own texture (ModelBridge.Texture.cs): the one a cart gave, the bridge's copy of it, and the materials it wore before.
             public Texture textureGiven;
             public RenderTexture textureCopy;

@@ -151,11 +151,12 @@ CBUFFER_END
 // value above the shadow bit, 0 for an actor with none, which reads nothing. The row's first texel
 // is its tint, multiplied into the whole of it; the next four are multiplied in where the model's
 // mask says, red for the first to alpha for the fourth; the sixth is its flash, added after its
-// light (Flashed). The texture is sRGB, so a load is linear.
+// light (ActorLightEffects). The texture is sRGB, so a load is linear.
 // The row rides where the shadow bit does, so a coloured actor stays in the SRP Batcher, in 13 bits
 // (ModelBridge.MostColorRows); a skin's palette (ModelSkin.hlsl) rides above it.
 #define MODEL_COLOR_ROW ((unity_RendererUserValue >> 1) & 0x1FFFu)
 TEXTURE2D(_OjActorColors);
+TEXTURE2D(_OjActorBrightness);
 #ifndef MODEL_SPLAT
     TEXTURE2D(_PaintMask); SAMPLER(sampler_PaintMask);
 #endif
@@ -180,14 +181,16 @@ half3 Painted(half3 color, float2 uv) {
     #endif
 }
 
-// An actor's flash, added to its colour after its light: texel 5 of its row, black for none.
-half3 Flashed() {
-    #ifdef MODEL_SCATTERED
-        return 0;
-    #else
+// Texel 5 holds the additive flash and a flag for the float gain in the same row.
+void ActorLightEffects(out half3 flash, out float brightness) {
+    flash = 0;
+    brightness = 1;
+    #ifndef MODEL_SCATTERED
         uint row = MODEL_COLOR_ROW;
-        if (row == 0u) return 0;
-        return LOAD_TEXTURE2D(_OjActorColors, int2(5, row)).rgb;
+        if (row == 0u) return;
+        half4 effects = LOAD_TEXTURE2D(_OjActorColors, int2(5, row));
+        flash = effects.rgb;
+        if (effects.a == 0) brightness = LOAD_TEXTURE2D(_OjActorBrightness, int2(0, row)).r;
     #endif
 }
 
