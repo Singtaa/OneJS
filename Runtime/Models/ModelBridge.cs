@@ -46,8 +46,9 @@ namespace OneJS.Models {
         static readonly int ColorMaskId = Shader.PropertyToID("_ColorMask");
 
         class Model {
-            // Null for a model made from arrays, which has `built` instead.
             public GltfImport import;
+            // Packed templates share the bundle that owns their assets.
+            public Action releasePack;
             public GameObject template;
             public Bounds bounds;
             public string[] clips;
@@ -281,24 +282,36 @@ namespace OneJS.Models {
             // enough for a texel to be smaller than a pixel. A third more memory a picture.
             var settings = new ImportSettings { AnimationMethod = AnimationMethod.Legacy, GenerateMipMaps = true };
             var generation = _generation;
-            var loaded = await import.Load(url, settings);
-            Abandoned(generation, import, null);
-            if (!loaded) {
+            GameObject template = null;
+            try {
+                if (!await import.Load(url, settings)) throw new Exception($"could not load the model at {url}");
+                CheckModelGeneration(generation);
+                template = NewModelTemplate();
+                if (!await import.InstantiateMainSceneAsync(template.transform)) {
+                    throw new Exception($"could not instantiate the model at {url}");
+                }
+                var model = await PrepareModel(template, defer, generation);
+                model.import = import;
+                var id = ++_next;
+                _models.Add(id, model);
+                return id;
+            } catch {
+                if (template != null) Kill(template);
                 import.Dispose();
-                throw new Exception($"could not load the model at {url}");
+                throw;
             }
+        }
+
+        static GameObject NewModelTemplate() {
             var template = new GameObject("model");
             template.SetActive(false);
             template.transform.SetParent(Root, false);
-            var instantiated = await import.InstantiateMainSceneAsync(template.transform);
-            Abandoned(generation, import, template);
-            if (!instantiated) {
-                Kill(template);
-                import.Dispose();
-                throw new Exception($"could not instantiate the model at {url}");
-            }
-            Mark(template);
+            return template;
+        }
 
+        static async Task<Model> PrepareModel(GameObject template, IDeferAgent defer, int generation) {
+            CheckModelGeneration(generation);
+            Mark(template);
             var clips = new List<string>();
             var anim = template.GetComponentInChildren<Animation>(true);
             if (anim != null) {
@@ -310,18 +323,16 @@ namespace OneJS.Models {
                 prep = new SkinPrep();
                 foreach (var _ in SkinSteps(template, anim, prep)) {
                     await budgeted.BreakPoint();
-                    Abandoned(generation, import, template);
+                    CheckModelGeneration(generation);
                 }
             } else {
                 prep = PrepareSkins(template, anim);
             }
 
-            var id = ++_next;
-            _models[id] = new Model {
-                import = import, template = template, bounds = MeasureBounds(template, prep.drawn), clips = clips.ToArray(),
+            return new Model {
+                template = template, bounds = MeasureBounds(template, prep.drawn), clips = clips.ToArray(),
                 colored = VertexColored(template), skinSpaces = prep.spaces,
             };
-            return id;
         }
 
         /// <summary>
@@ -355,13 +366,9 @@ namespace OneJS.Models {
             return copies == null ? null : new List<Material>(copies.Values);
         }
 
-        // Pressing Play, or a hot reload, disposes the scene while a load may still be running; what
-        // the load made after that would outlive the scene, so it is destroyed and the load cancelled.
-        static void Abandoned(int generation, GltfImport import, GameObject template) {
-            if (generation == _generation) return;
-            if (template != null) Kill(template);
-            import.Dispose();
-            throw new OperationCanceledException("the scene was disposed while the model loaded");
+        // A load can resume after the scene it started in was disposed.
+        static void CheckModelGeneration(int generation) {
+            if (generation != _generation) throw new OperationCanceledException("the scene was disposed while the model loaded");
         }
 
         /// <summary>
@@ -389,6 +396,7 @@ namespace OneJS.Models {
             if (m.colored != null) foreach (var copy in m.colored) Kill(copy);
             m.colored = null;
             FreeSkinMaterials(m);
+            m.releasePack?.Invoke();
             if (m.built != null) {
                 WantDepth(m.built, false);
                 StopFlipbook(m.built);

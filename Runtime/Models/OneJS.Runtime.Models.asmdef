@@ -19,6 +19,11 @@
             "name": "com.unity.cloud.gltfast",
             "expression": "6.0.0",
             "define": "ONEJS_GLTFAST"
+        },
+        {
+            "name": "com.unity.modules.assetbundle",
+            "expression": "1.0.0",
+            "define": "ONEJS_ASSETBUNDLE"
         }
     ],
     "noEngineReferences": false
