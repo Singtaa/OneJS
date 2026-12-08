@@ -16,8 +16,7 @@ namespace OneJS.Models {
 
         /// <summary>Loads all requested actor templates from a verified Unity AssetBundle, in ID order.</summary>
         public static async Task<string> LoadModelPack(byte[] bytes, string directory) {
-            var ids = directory.Split('
-');
+            var ids = directory.Split('\n');
             if (ids.Any(id => !PackedModelId.IsMatch(id)) || ids.Select(id => id.ToLowerInvariant()).Distinct().Count() != ids.Length) {
                 throw new ArgumentException("a model pack needs unique model IDs");
             }
