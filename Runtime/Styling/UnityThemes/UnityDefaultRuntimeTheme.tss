@@ -400,13 +400,15 @@
    Foldout
    Its arrow is a Toggle's checkmark, so every checkbox rule above reaches
    it. Restated at the specificity of Unity's foldout rules, it stays Unity's
-   bare arrow: no box, no border, Unity's size and spacing.
+   bare arrow (no box, no border, Unity's size and spacing), tinted like the
+   theme's text in place of Unity's light skin grey.
    ========================================================================== */
 
 .unity-foldout__toggle .unity-toggle__input .unity-toggle__checkmark {
     background-color: transparent;
     border-color: transparent;
     border-width: 0;
+    -unity-background-image-tint-color: rgba(220, 220, 220, 1);
     width: 22px;
     height: 22px;
     margin: 0 4px 0 4px;

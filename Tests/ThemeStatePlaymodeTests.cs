@@ -140,6 +140,8 @@ namespace OneJS.Tests {
                 Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.borderTopWidth, Expected = 0f };
             yield return new Case { Name = "Foldout: arrow size", Make = () => new Foldout { text = "foldout" }, State = State.None,
                 Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.width, Expected = 22f };
+            yield return new Case { Name = "Foldout: arrow tint", Make = () => new Foldout { text = "foldout" }, State = State.None,
+                Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.unityBackgroundImageTintColor, Expected = LabelText };
             yield return new Case { Name = "Foldout disabled: arrow has no box", Make = () => new Foldout { text = "foldout" }, State = State.Disabled,
                 Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.backgroundColor.a, Expected = 0f };
 
