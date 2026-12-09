@@ -1011,6 +1011,12 @@ namespace OneJS.Tests {
             var inner = field.Q<TextElement>(className: "unity-text-element--inner-input-field-component");
             Assert.IsNotNull(inner, "Setup: the TextField's inner text element should be found by its USS class.");
             var focus = root.panel.focusController;
+            // On Unity 6.3 a field that has not drawn text yet measures against the text Unity
+            // measured last, wherever that was, so focus's select-all would select past the end of
+            // this empty field and the first key would throw in DeleteSelection. A test that ran
+            // before (OneJSThemeControlAlignmentTests' TextField) decided it. Nothing selected, the
+            // key goes in at the start whatever was measured.
+            field.selectAllOnFocus = false;
 
             void Type(char c) {
                 using (var evt = KeyDownEvent.GetPooled(c, KeyCode.None, EventModifiers.None)) {
