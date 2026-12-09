@@ -96,6 +96,8 @@ namespace OneJS.Tests {
             return list;
         }
 
+        const string PopupInput = "unity-base-popup-field__input";
+        static VisualElement Dropdown() => new DropdownField("label", new List<string> { "a", "b" }, 0);
         static readonly string Dragger = BaseSlider<float>.draggerUssClassName;
         static VisualElement VerticalScrollerThumb(VisualElement e) => ((ScrollView)e).verticalScroller.slider.Q(className: Dragger);
         static readonly string Tracker = BaseSlider<float>.trackerUssClassName;
@@ -133,6 +135,27 @@ namespace OneJS.Tests {
                 Part = FieldLabel, Read = s => s.color, Expected = LabelText };
             yield return new Case { Name = "Toggle disabled: box", Make = () => new Toggle { text = "toggle" }, State = State.Disabled,
                 Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.backgroundColor, Expected = Rgb(35, 35, 35) };
+
+            yield return new Case { Name = "Toggle disabled: box border", Make = () => new Toggle { text = "toggle" }, State = State.Disabled,
+                Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.borderTopColor, Expected = Rgb(70, 70, 70) };
+
+            yield return new Case { Name = "DropdownField: input background", Make = Dropdown, State = State.None,
+                Part = ByClass(PopupInput), Read = s => s.backgroundColor, Expected = Rgb(42, 42, 42) };
+            yield return new Case { Name = "DropdownField: input border", Make = Dropdown, State = State.None,
+                Part = ByClass(PopupInput), Read = s => s.borderTopColor, Expected = Rgb(60, 60, 60) };
+            yield return new Case { Name = "DropdownField hover: input", Make = Dropdown, State = State.Hover,
+                Part = ByClass(PopupInput), Read = s => s.backgroundColor, Expected = Rgb(48, 48, 48) };
+            yield return new Case { Name = "DropdownField focus: input border", Make = Dropdown, State = State.Focus,
+                Part = ByClass(PopupInput), Read = s => s.borderTopColor, Expected = Accent };
+            yield return new Case { Name = "DropdownField disabled: input", Make = Dropdown, State = State.Disabled,
+                Part = ByClass(PopupInput), Read = s => s.backgroundColor, Expected = Rgb(35, 35, 35) };
+            yield return new Case { Name = "DropdownField: arrow tint", Make = Dropdown, State = State.None,
+                Part = ByClass("unity-base-popup-field__arrow"), Read = s => s.unityBackgroundImageTintColor, Expected = LabelText };
+
+            yield return new Case { Name = "ProgressBar: background", Make = () => new ProgressBar { value = 40, title = "progress" }, State = State.None,
+                Part = ByClass(AbstractProgressBar.backgroundUssClassName), Read = s => s.backgroundColor, Expected = Rgb(42, 42, 42) };
+            yield return new Case { Name = "ProgressBar: fill", Make = () => new ProgressBar { value = 40, title = "progress" }, State = State.None,
+                Part = ByClass(AbstractProgressBar.progressUssClassName), Read = s => s.backgroundColor, Expected = Accent };
 
             yield return new Case { Name = "Foldout: arrow has no box", Make = () => new Foldout { text = "foldout" }, State = State.None,
                 Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.backgroundColor.a, Expected = 0f };
