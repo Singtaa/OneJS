@@ -28,6 +28,16 @@
         <type fullname="UnityEngine.UIElements.StyleProperty">
             <method name="ToFilterFunctionType"/>
         </type>
+        <!-- Unity 6.7's serialization layout stamp, which StyleSheetBuilderWrapper
+             writes on every sheet it builds by reflection. No player code is
+             guaranteed to call the setter, and without the stamp each runtime
+             sheet logs "imported with an older serialization layout (stamp 0)".
+             Neither property exists before 6.7; the linker skips a missing
+             member. -->
+        <type fullname="UnityEngine.UIElements.StyleSheet">
+            <property name="serializationLayoutHash"/>
+            <property name="currentSerializationLayoutHash"/>
+        </type>
         <!-- PointerCaptureHelper is reached from JS as a static class wrapping
              extension methods (CapturePointer/ReleasePointer). The methods can
              be stripped because no C# code references them. -->
