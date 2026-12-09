@@ -12,6 +12,8 @@
    - TextField - unity-text-field
    - Toggle - unity-toggle
    - DropdownField - unity-base-popup-field
+   - Numeric, vector, rect and bounds fields - unity-base-text-field
+   - EnumField - unity-enum-field
    - ProgressBar - unity-progress-bar
    - Slider - unity-base-slider (via BaseSlider)
    - ScrollView - unity-scroll-view, unity-scroller
@@ -225,6 +227,15 @@
     transition-timing-function: ease-out;
 }
 
+/* Every text input, a numeric, vector, rect, bounds or hash field's included:
+   only a TextField's input carries .unity-text-field__input, and Unity's own
+   rule draws the rest light. */
+.unity-base-text-field__input {
+    background-color: rgba(42, 42, 42, 1);
+    border-color: rgba(60, 60, 60, 1);
+    border-radius: 4px;
+}
+
 /* TextField states - based on actual class structure discovered via UIDebugger:
    TextField has: unity-base-field, unity-base-text-field, unity-text-field
    TextInput has: unity-base-text-field__input, unity-text-field__input */
@@ -283,39 +294,46 @@
 }
 
 /* ==========================================================================
-   DropdownField (via BasePopupField)
+   DropdownField, PopupField, MaskField (via BasePopupField) and EnumField
    USS classes: unity-base-popup-field, unity-base-popup-field__input,
-                unity-base-popup-field__text, unity-base-popup-field__arrow
+                unity-base-popup-field__text, unity-base-popup-field__arrow,
+                and their unity-enum-field counterparts
    Drawn as an input field. Unity's state rules are restated under its own
-   selectors.
+   selectors; Unity styles no EnumField state, so the theme states its own.
    ========================================================================== */
 
-.unity-base-popup-field__input {
+.unity-base-popup-field__input,
+.unity-enum-field__input {
     background-color: rgba(42, 42, 42, 1);
     border-color: rgba(60, 60, 60, 1);
     border-radius: 4px;
     color: rgba(230, 230, 230, 1);
 }
 
-.unity-base-popup-field__arrow {
+.unity-base-popup-field__arrow,
+.unity-enum-field__arrow {
     -unity-background-image-tint-color: rgba(220, 220, 220, 1);
 }
 
-.unity-base-popup-field:hover:enabled .unity-base-popup-field__input {
+.unity-base-popup-field:hover:enabled .unity-base-popup-field__input,
+.unity-enum-field:hover:enabled .unity-enum-field__input {
     background-color: rgba(48, 48, 48, 1);
     border-color: rgba(100, 100, 100, 1);
 }
 
-.unity-base-popup-field:active:enabled .unity-base-popup-field__input {
+.unity-base-popup-field:active:enabled .unity-base-popup-field__input,
+.unity-enum-field:active:enabled .unity-enum-field__input {
     background-color: rgba(52, 52, 52, 1);
     border-color: rgba(100, 100, 100, 1);
 }
 
-.unity-base-popup-field:focus:enabled .unity-base-popup-field__input {
+.unity-base-popup-field:focus:enabled .unity-base-popup-field__input,
+.unity-enum-field:focus:enabled .unity-enum-field__input {
     border-color: rgba(77, 144, 254, 1);
 }
 
-.unity-base-popup-field__input:disabled {
+.unity-base-popup-field__input:disabled,
+.unity-enum-field__input:disabled {
     background-color: rgba(35, 35, 35, 1);
     border-color: rgba(50, 50, 50, 1);
     color: rgba(128, 128, 128, 1);
