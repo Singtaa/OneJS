@@ -356,13 +356,17 @@
     margin-bottom: 0;
 }
 
+/* Unity 6.7 ranks a theme's own rules above the built-in theme it imports,
+   whatever their specificity, so this is the first version where these win
+   over Unity's horizontal dragger (8px by 24px at top: 50%); earlier ones keep
+   Unity's. At top: 50%, half its own height centres it on the track. */
 .unity-base-slider__dragger {
     width: 16px;
     height: 16px;
     background-color: rgba(180, 180, 180, 1);
     border-width: 0;
     border-radius: 8px;
-    margin-top: -5px;
+    margin-top: -8px;
     transition-property: background-color, scale;
     transition-duration: 150ms;
     transition-timing-function: ease-out;

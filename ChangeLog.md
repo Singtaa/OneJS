@@ -12,6 +12,7 @@
 - OneJS's model tests compile on Unity 6000.3 again
 - A triplanar ground layer no longer streaks down steep faces or doubles round columns
 - On Unity 6.7, stylesheets compiled at runtime no longer log "imported with an older serialization layout"
+- On Unity 6.7, the default theme's slider thumb is centred on its track
 
 # [2026-11-17] v3.9.19
 
