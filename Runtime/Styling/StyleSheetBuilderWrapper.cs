@@ -93,13 +93,14 @@ namespace OneJS.CustomStyleSheets {
         // an older serialization layout (stamp 0)" for one without it. The importer
         // stamps .uss assets, and Unity's own runtime sheets are stamped at creation
         // (StyleSheetUtility.CreateInstanceWithHideFlags); a sheet BuildTo fills is
-        // not. Both members are internal and absent before 6.7, where these are null
-        // and nothing is stamped.
+        // not. Both members are internal in 6.7, and looked up as public too so a later
+        // build that opens them still finds them. Before 6.7 neither exists, these
+        // are null and nothing is stamped.
         static readonly MethodInfo _setSerializationLayoutHash = typeof(StyleSheet)
-            .GetProperty("serializationLayoutHash", BindingFlags.Instance | BindingFlags.NonPublic)
+            .GetProperty("serializationLayoutHash", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             ?.GetSetMethod(true);
         static readonly MethodInfo _getCurrentSerializationLayoutHash = typeof(StyleSheet)
-            .GetProperty("currentSerializationLayoutHash", BindingFlags.Static | BindingFlags.NonPublic)
+            .GetProperty("currentSerializationLayoutHash", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             ?.GetGetMethod(true);
 
         public void BuildTo(StyleSheet styleSheet) {
