@@ -11,6 +11,8 @@
    - Button - unity-button
    - TextField - unity-text-field
    - Toggle - unity-toggle
+   - DropdownField - unity-base-popup-field
+   - ProgressBar - unity-progress-bar
    - Slider - unity-base-slider (via BaseSlider)
    - ScrollView - unity-scroll-view, unity-scroller
    - Image - no special styling needed
@@ -281,6 +283,45 @@
 }
 
 /* ==========================================================================
+   DropdownField (via BasePopupField)
+   USS classes: unity-base-popup-field, unity-base-popup-field__input,
+                unity-base-popup-field__text, unity-base-popup-field__arrow
+   Drawn as an input field. Unity's state rules are restated under its own
+   selectors.
+   ========================================================================== */
+
+.unity-base-popup-field__input {
+    background-color: rgba(42, 42, 42, 1);
+    border-color: rgba(60, 60, 60, 1);
+    border-radius: 4px;
+    color: rgba(230, 230, 230, 1);
+}
+
+.unity-base-popup-field__arrow {
+    -unity-background-image-tint-color: rgba(220, 220, 220, 1);
+}
+
+.unity-base-popup-field:hover:enabled .unity-base-popup-field__input {
+    background-color: rgba(48, 48, 48, 1);
+    border-color: rgba(100, 100, 100, 1);
+}
+
+.unity-base-popup-field:active:enabled .unity-base-popup-field__input {
+    background-color: rgba(52, 52, 52, 1);
+    border-color: rgba(100, 100, 100, 1);
+}
+
+.unity-base-popup-field:focus:enabled .unity-base-popup-field__input {
+    border-color: rgba(77, 144, 254, 1);
+}
+
+.unity-base-popup-field__input:disabled {
+    background-color: rgba(35, 35, 35, 1);
+    border-color: rgba(50, 50, 50, 1);
+    color: rgba(128, 128, 128, 1);
+}
+
+/* ==========================================================================
    Toggle (Checkbox)
    USS classes: unity-toggle, unity-toggle__input, unity-toggle__checkmark,
                 unity-toggle__label, unity-toggle__text
@@ -341,14 +382,16 @@
     border-color: rgba(77, 144, 254, 1);
 }
 
+/* A disabled box keeps a border lighter than the panel behind it, or an
+   unchecked one disappears on the dark background. */
 .unity-toggle .unity-toggle__input:disabled .unity-toggle__checkmark {
     background-color: rgba(35, 35, 35, 1);
-    border-color: rgba(50, 50, 50, 1);
+    border-color: rgba(70, 70, 70, 1);
 }
 
 .unity-toggle:disabled .unity-toggle__checkmark {
     background-color: rgba(35, 35, 35, 1);
-    border-color: rgba(50, 50, 50, 1);
+    border-color: rgba(70, 70, 70, 1);
 }
 
 .unity-toggle:disabled:checked .unity-toggle__checkmark {
@@ -754,4 +797,25 @@
 .unity-collection-view:focus:enabled .unity-collection-view__item--selected:hover {
     background-color: rgba(77, 144, 254, 0.4);
     color: rgba(220, 220, 220, 1);
+}
+
+/* ==========================================================================
+   ProgressBar
+   USS classes: unity-progress-bar, unity-progress-bar__background,
+                unity-progress-bar__progress, unity-progress-bar__title
+   ========================================================================== */
+
+.unity-progress-bar__background {
+    background-color: rgba(42, 42, 42, 1);
+    border-color: rgba(60, 60, 60, 1);
+    border-radius: 4px;
+}
+
+.unity-progress-bar__progress {
+    background-color: rgba(77, 144, 254, 1);
+    border-radius: 3px;
+}
+
+.unity-progress-bar__title {
+    color: rgba(230, 230, 230, 1);
 }
