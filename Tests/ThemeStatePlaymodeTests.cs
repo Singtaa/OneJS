@@ -190,6 +190,51 @@ namespace OneJS.Tests {
                 Part = ByClass(BaseVerticalCollectionView.itemUssClassName), Read = s => s.backgroundColor, Expected = Rgb(55, 55, 55) };
             yield return new Case { Name = "ListView focus: row text", Make = ThreeRowList, State = State.Focus,
                 Part = ByClass(BaseVerticalCollectionView.itemUssClassName), Read = s => s.color, Expected = LabelText };
+
+            foreach (var c in FieldFamilyCases()) yield return c;
+        }
+
+        const string TextInput = "unity-base-text-field__input";
+
+        // Every UI Toolkit field an app can register: each draws its input
+        // (the first one, for a composite) as the theme's field, at rest and
+        // in each state.
+        static IEnumerable<(string name, Func<VisualElement> make, string input)> Fields() {
+            yield return ("IntegerField", () => new IntegerField("label"), TextInput);
+            yield return ("LongField", () => new LongField("label"), TextInput);
+            yield return ("UnsignedIntegerField", () => new UnsignedIntegerField("label"), TextInput);
+            yield return ("UnsignedLongField", () => new UnsignedLongField("label"), TextInput);
+            yield return ("FloatField", () => new FloatField("label"), TextInput);
+            yield return ("DoubleField", () => new DoubleField("label"), TextInput);
+            yield return ("Hash128Field", () => new Hash128Field("label"), TextInput);
+            yield return ("Vector2Field", () => new Vector2Field("label"), TextInput);
+            yield return ("Vector3Field", () => new Vector3Field("label"), TextInput);
+            yield return ("Vector4Field", () => new Vector4Field("label"), TextInput);
+            yield return ("Vector2IntField", () => new Vector2IntField("label"), TextInput);
+            yield return ("Vector3IntField", () => new Vector3IntField("label"), TextInput);
+            yield return ("RectField", () => new RectField("label"), TextInput);
+            yield return ("RectIntField", () => new RectIntField("label"), TextInput);
+            yield return ("BoundsField", () => new BoundsField("label"), TextInput);
+            yield return ("BoundsIntField", () => new BoundsIntField("label"), TextInput);
+            yield return ("EnumField", () => new EnumField("label", SliderDirection.Horizontal), "unity-enum-field__input");
+            yield return ("PopupField", () => new PopupField<string>("label", new List<string> { "a", "b" }, 0), PopupInput);
+        }
+
+        static IEnumerable<Case> FieldFamilyCases() {
+            foreach (var (name, make, input) in Fields()) {
+                yield return new Case { Name = $"{name}: input background", Make = make, State = State.None,
+                    Part = ByClass(input), Read = s => s.backgroundColor, Expected = Rgb(42, 42, 42) };
+                yield return new Case { Name = $"{name}: input border", Make = make, State = State.None,
+                    Part = ByClass(input), Read = s => s.borderTopColor, Expected = Rgb(60, 60, 60) };
+                yield return new Case { Name = $"{name}: input text", Make = make, State = State.None,
+                    Part = ByClass(input), Read = s => s.color, Expected = Rgb(230, 230, 230) };
+                yield return new Case { Name = $"{name} hover: input border", Make = make, State = State.Hover,
+                    Part = ByClass(input), Read = s => s.borderTopColor, Expected = Rgb(100, 100, 100) };
+                yield return new Case { Name = $"{name} focus: input border", Make = make, State = State.Focus,
+                    Part = ByClass(input), Read = s => s.borderTopColor, Expected = Accent };
+                yield return new Case { Name = $"{name} disabled: input background", Make = make, State = State.Disabled,
+                    Part = ByClass(input), Read = s => s.backgroundColor, Expected = Rgb(35, 35, 35) };
+            }
         }
 
         static void NoTransitions(VisualElement control) {
