@@ -13,8 +13,7 @@
 - A triplanar ground layer no longer streaks down steep faces or doubles round columns
 - On Unity 6.7, stylesheets compiled at runtime no longer log "imported with an older serialization layout"
 - On Unity 6.7, the default theme's slider thumb is centred on its track
-- On Unity 6.3 to 6.6, the default theme's hover, pressed, focus and disabled colours show in place of Unity's light skin
-- Under the default theme, a Foldout's arrow has no checkbox behind it and a vertical slider's track runs its length
+- The default theme looks as written on every Unity version: on 6.3 to 6.6 its hover, pressed, focus and disabled states no longer show Unity's light skin, and a Foldout's arrow and a vertical slider are drawn right. Text on 6.7 measures up to 4px smaller, which is Unity's new text engine
 
 # [2026-11-17] v3.9.19
 
