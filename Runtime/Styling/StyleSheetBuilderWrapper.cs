@@ -88,10 +88,29 @@ namespace OneJS.CustomStyleSheets {
             return t;
         }
 
+        // Unity 6.7 stamps each StyleSheet with its serialization layout and checks the
+        // stamp the first time a panel matches against the sheet, logging "imported with
+        // an older serialization layout (stamp 0)" for one without it. The importer
+        // stamps .uss assets, and Unity's own runtime sheets are stamped at creation
+        // (StyleSheetUtility.CreateInstanceWithHideFlags); a sheet BuildTo fills is
+        // not. Both members are internal and absent before 6.7, where these are null
+        // and nothing is stamped.
+        static readonly MethodInfo _setSerializationLayoutHash = typeof(StyleSheet)
+            .GetProperty("serializationLayoutHash", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?.GetSetMethod(true);
+        static readonly MethodInfo _getCurrentSerializationLayoutHash = typeof(StyleSheet)
+            .GetProperty("currentSerializationLayoutHash", BindingFlags.Static | BindingFlags.NonPublic)
+            ?.GetGetMethod(true);
+
         public void BuildTo(StyleSheet styleSheet) {
             _builderType.InvokeMember("BuildTo",
                 BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
                 null, _instance, new object[] { styleSheet });
+
+            if (_setSerializationLayoutHash != null && _getCurrentSerializationLayoutHash != null) {
+                _setSerializationLayoutHash.Invoke(styleSheet,
+                    new[] { _getCurrentSerializationLayoutHash.Invoke(null, null) });
+            }
         }
 
         public void BeginRule(int line) {
