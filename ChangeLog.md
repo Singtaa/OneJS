@@ -1,4 +1,6 @@
-# Unreleased
+# [2026-12-09] v3.9.20
+
+Build errors from the editor's watcher now reach the Console, and the default theme draws as written on every Unity version from 6.3 to 6.7. Calling a C# static member that does not exist throws a plain `TypeError` instead of `Method not found`.
 
 - Build errors from the editor's watcher show in the Console; no earlier OneJS 3 release showed them
 - The editor's watcher keeps rebuilding after entering Play mode
