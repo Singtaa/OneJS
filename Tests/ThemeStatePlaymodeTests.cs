@@ -96,6 +96,8 @@ namespace OneJS.Tests {
             return list;
         }
 
+        const string PopupInput = "unity-base-popup-field__input";
+        static VisualElement Dropdown() => new DropdownField("label", new List<string> { "a", "b" }, 0);
         static readonly string Dragger = BaseSlider<float>.draggerUssClassName;
         static VisualElement VerticalScrollerThumb(VisualElement e) => ((ScrollView)e).verticalScroller.slider.Q(className: Dragger);
         static readonly string Tracker = BaseSlider<float>.trackerUssClassName;
@@ -134,6 +136,27 @@ namespace OneJS.Tests {
             yield return new Case { Name = "Toggle disabled: box", Make = () => new Toggle { text = "toggle" }, State = State.Disabled,
                 Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.backgroundColor, Expected = Rgb(35, 35, 35) };
 
+            yield return new Case { Name = "Toggle disabled: box border", Make = () => new Toggle { text = "toggle" }, State = State.Disabled,
+                Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.borderTopColor, Expected = Rgb(70, 70, 70) };
+
+            yield return new Case { Name = "DropdownField: input background", Make = Dropdown, State = State.None,
+                Part = ByClass(PopupInput), Read = s => s.backgroundColor, Expected = Rgb(42, 42, 42) };
+            yield return new Case { Name = "DropdownField: input border", Make = Dropdown, State = State.None,
+                Part = ByClass(PopupInput), Read = s => s.borderTopColor, Expected = Rgb(60, 60, 60) };
+            yield return new Case { Name = "DropdownField hover: input", Make = Dropdown, State = State.Hover,
+                Part = ByClass(PopupInput), Read = s => s.backgroundColor, Expected = Rgb(48, 48, 48) };
+            yield return new Case { Name = "DropdownField focus: input border", Make = Dropdown, State = State.Focus,
+                Part = ByClass(PopupInput), Read = s => s.borderTopColor, Expected = Accent };
+            yield return new Case { Name = "DropdownField disabled: input", Make = Dropdown, State = State.Disabled,
+                Part = ByClass(PopupInput), Read = s => s.backgroundColor, Expected = Rgb(35, 35, 35) };
+            yield return new Case { Name = "DropdownField: arrow tint", Make = Dropdown, State = State.None,
+                Part = ByClass("unity-base-popup-field__arrow"), Read = s => s.unityBackgroundImageTintColor, Expected = LabelText };
+
+            yield return new Case { Name = "ProgressBar: background", Make = () => new ProgressBar { value = 40, title = "progress" }, State = State.None,
+                Part = ByClass(AbstractProgressBar.backgroundUssClassName), Read = s => s.backgroundColor, Expected = Rgb(42, 42, 42) };
+            yield return new Case { Name = "ProgressBar: fill", Make = () => new ProgressBar { value = 40, title = "progress" }, State = State.None,
+                Part = ByClass(AbstractProgressBar.progressUssClassName), Read = s => s.backgroundColor, Expected = Accent };
+
             yield return new Case { Name = "Foldout: arrow has no box", Make = () => new Foldout { text = "foldout" }, State = State.None,
                 Part = ByClass(Toggle.checkmarkUssClassName), Read = s => s.backgroundColor.a, Expected = 0f };
             yield return new Case { Name = "Foldout: arrow has no border", Make = () => new Foldout { text = "foldout" }, State = State.None,
@@ -167,6 +190,51 @@ namespace OneJS.Tests {
                 Part = ByClass(BaseVerticalCollectionView.itemUssClassName), Read = s => s.backgroundColor, Expected = Rgb(55, 55, 55) };
             yield return new Case { Name = "ListView focus: row text", Make = ThreeRowList, State = State.Focus,
                 Part = ByClass(BaseVerticalCollectionView.itemUssClassName), Read = s => s.color, Expected = LabelText };
+
+            foreach (var c in FieldFamilyCases()) yield return c;
+        }
+
+        const string TextInput = "unity-base-text-field__input";
+
+        // Every UI Toolkit field an app can register: each draws its input
+        // (the first one, for a composite) as the theme's field, at rest and
+        // in each state.
+        static IEnumerable<(string name, Func<VisualElement> make, string input)> Fields() {
+            yield return ("IntegerField", () => new IntegerField("label"), TextInput);
+            yield return ("LongField", () => new LongField("label"), TextInput);
+            yield return ("UnsignedIntegerField", () => new UnsignedIntegerField("label"), TextInput);
+            yield return ("UnsignedLongField", () => new UnsignedLongField("label"), TextInput);
+            yield return ("FloatField", () => new FloatField("label"), TextInput);
+            yield return ("DoubleField", () => new DoubleField("label"), TextInput);
+            yield return ("Hash128Field", () => new Hash128Field("label"), TextInput);
+            yield return ("Vector2Field", () => new Vector2Field("label"), TextInput);
+            yield return ("Vector3Field", () => new Vector3Field("label"), TextInput);
+            yield return ("Vector4Field", () => new Vector4Field("label"), TextInput);
+            yield return ("Vector2IntField", () => new Vector2IntField("label"), TextInput);
+            yield return ("Vector3IntField", () => new Vector3IntField("label"), TextInput);
+            yield return ("RectField", () => new RectField("label"), TextInput);
+            yield return ("RectIntField", () => new RectIntField("label"), TextInput);
+            yield return ("BoundsField", () => new BoundsField("label"), TextInput);
+            yield return ("BoundsIntField", () => new BoundsIntField("label"), TextInput);
+            yield return ("EnumField", () => new EnumField("label", SliderDirection.Horizontal), "unity-enum-field__input");
+            yield return ("PopupField", () => new PopupField<string>("label", new List<string> { "a", "b" }, 0), PopupInput);
+        }
+
+        static IEnumerable<Case> FieldFamilyCases() {
+            foreach (var (name, make, input) in Fields()) {
+                yield return new Case { Name = $"{name}: input background", Make = make, State = State.None,
+                    Part = ByClass(input), Read = s => s.backgroundColor, Expected = Rgb(42, 42, 42) };
+                yield return new Case { Name = $"{name}: input border", Make = make, State = State.None,
+                    Part = ByClass(input), Read = s => s.borderTopColor, Expected = Rgb(60, 60, 60) };
+                yield return new Case { Name = $"{name}: input text", Make = make, State = State.None,
+                    Part = ByClass(input), Read = s => s.color, Expected = Rgb(230, 230, 230) };
+                yield return new Case { Name = $"{name} hover: input border", Make = make, State = State.Hover,
+                    Part = ByClass(input), Read = s => s.borderTopColor, Expected = Rgb(100, 100, 100) };
+                yield return new Case { Name = $"{name} focus: input border", Make = make, State = State.Focus,
+                    Part = ByClass(input), Read = s => s.borderTopColor, Expected = Accent };
+                yield return new Case { Name = $"{name} disabled: input background", Make = make, State = State.Disabled,
+                    Part = ByClass(input), Read = s => s.backgroundColor, Expected = Rgb(35, 35, 35) };
+            }
         }
 
         static void NoTransitions(VisualElement control) {
