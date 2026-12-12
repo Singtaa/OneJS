@@ -172,7 +172,7 @@ namespace OneJS.Models {
             for (int i = 0; i < sources.Length; i++) {
                 var source = sources[i];
                 if (!m.skinMaterials.TryGetValue(source, out var held)) {
-                    var copy = new Material(source) { name = source.name + " (skinned on the graphics card)" };
+                    var copy = new Material(source) { name = source.name };
                     copy.EnableKeyword(SkinKeyword);
                     held = new SkinMaterial { copy = copy, crc = source.ComputeCRC() };
                     m.skinMaterials[source] = held;

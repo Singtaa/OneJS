@@ -10,16 +10,62 @@ using Object = UnityEngine.Object;
 namespace OneJS.Models {
     public static partial class ModelBridge {
         const string PackedModelPrefix = "models-v1/";
+        const string PackedTexturePrefix = "textures-v1/";
         static readonly Regex PackedModelId = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9_-]*\z");
+        static readonly Dictionary<Texture, Pack> _packedTextureOwners = new();
+        static readonly Dictionary<int, Pack> _packTextures = new();
+
+        sealed class Pack {
+            public AssetBundle bundle;
+            public Texture2D[] textures;
+            public HashSet<Texture2D> pictures;
+            public int users;
+
+            public void Release() {
+                if (--users > 0) return;
+                foreach (var picture in pictures) _packedTextureOwners.Remove(picture);
+                bundle.Unload(true);
+            }
+        }
 
         public static int ModelPackVersion => 1;
 
-        /// <summary>Loads all requested actor templates from a verified Unity AssetBundle, in ID order.</summary>
-        public static async Task<string> LoadModelPack(byte[] bytes, string directory) {
-            var ids = directory.Split('\n');
-            if (ids.Any(id => !PackedModelId.IsMatch(id)) || ids.Select(id => id.ToLowerInvariant()).Distinct().Count() != ids.Length) {
-                throw new ArgumentException("a model pack needs unique model IDs");
+        /// <summary>Loads the requested model handles in ID order.</summary>
+        public static async Task<string> LoadModelPack(byte[] bytes, string directory) =>
+            (await ReadModelPack(bytes, directory, "")).models;
+
+        /// <summary>Loads the requested models and textures as a unit, returning model handles and the texture directory handle.</summary>
+        public static async Task<string> LoadModelPackAssets(byte[] bytes, string directory, string textureDirectory) {
+            var loaded = await ReadModelPack(bytes, directory, textureDirectory);
+            return $"{loaded.models};{loaded.textures}";
+        }
+
+        /// <summary>The requested pack textures in ID order, owned by the current scene.</summary>
+        public static Texture2D[] ModelPackTextures(int handle) =>
+            _packTextures.TryGetValue(handle, out var pack) ? pack.textures : Array.Empty<Texture2D>();
+
+        /// <summary>Releases the scene's lease on this texture directory.</summary>
+        public static void UnloadModelPackTextures(int handle) {
+            if (_packTextures.Remove(handle, out var pack)) pack.Release();
+        }
+
+        static void ReleasePackTextures() {
+            foreach (var pack in _packTextures.Values) pack.Release();
+            _packTextures.Clear();
+        }
+
+        static string[] ReadPackIds(string directory, string kind) {
+            var ids = directory.Length == 0 ? Array.Empty<string>() : directory.Split('\n');
+            if (ids.Any(id => !PackedModelId.IsMatch(id)) || ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ids.Length) {
+                throw new ArgumentException($"a model pack needs unique {kind} IDs");
             }
+            return ids;
+        }
+
+        static async Task<(string models, int textures)> ReadModelPack(byte[] bytes, string directory, string textureDirectory) {
+            var ids = ReadPackIds(directory, "model");
+            var textureIds = ReadPackIds(textureDirectory, "texture");
+            if (ids.Length + textureIds.Length == 0) throw new ArgumentException("a model pack needs at least one model or texture ID");
 
             int generation = _generation;
             var defer = LoadAgent();
@@ -29,24 +75,35 @@ namespace OneJS.Models {
             if (bundle == null) throw new ArgumentException("could not open the Unity model pack for this platform");
 
             var templates = new List<Model>(ids.Length);
+            var pack = new Pack { bundle = bundle, textures = new Texture2D[textureIds.Length], pictures = new HashSet<Texture2D>() };
             try {
                 CheckModelGeneration(generation);
-                if (bundle.isStreamedSceneAssetBundle) throw new ArgumentException("a model pack must contain prefabs");
+                if (bundle.isStreamedSceneAssetBundle) throw new ArgumentException("a model pack must contain assets");
                 foreach (var id in ids) {
                     var request = bundle.LoadAssetAsync<GameObject>(PackedModelPrefix + id);
                     await Awaitable.FromAsyncOperation(request);
                     CheckModelGeneration(generation);
                     if (request.asset is not GameObject prefab) throw new ArgumentException($"model pack has no prefab for {id}");
-                    PreparePackedPrefab(prefab, id);
+                    bool painted = PreparePackedPrefab(prefab, id, pack.pictures);
                     var template = NewModelTemplate();
                     try {
                         var instance = Object.Instantiate(prefab, template.transform, false);
                         instance.SetActive(true);
-                        templates.Add(await PrepareModel(template, defer, generation));
+                        var model = await PrepareModel(template, defer, generation);
+                        model.hasColorMask = painted;
+                        templates.Add(model);
                     } catch {
                         Kill(template);
                         throw;
                     }
+                }
+                for (int i = 0; i < textureIds.Length; i++) {
+                    var request = bundle.LoadAssetAsync<Texture2D>(PackedTexturePrefix + textureIds[i]);
+                    await Awaitable.FromAsyncOperation(request);
+                    CheckModelGeneration(generation);
+                    if (request.asset is not Texture2D texture) throw new ArgumentException($"model pack has no texture for {textureIds[i]}");
+                    pack.textures[i] = texture;
+                    pack.pictures.Add(texture);
                 }
                 CheckModelGeneration(generation);
             } catch {
@@ -55,21 +112,25 @@ namespace OneJS.Models {
                 throw;
             }
 
-            int remaining = templates.Count;
-            Action release = () => {
-                if (--remaining == 0) bundle.Unload(true);
-            };
             var handles = new int[templates.Count];
             for (int i = 0; i < templates.Count; i++) {
                 var model = templates[i];
-                model.releasePack = release;
+                model.releasePack = pack.Release;
                 handles[i] = ++_next;
                 _models.Add(handles[i], model);
             }
-            return string.Join(",", handles);
+            int textures = 0;
+            if (textureIds.Length > 0) {
+                textures = ++_next;
+                _packTextures.Add(textures, pack);
+            }
+            pack.users = templates.Count + (textures == 0 ? 0 : 1);
+            foreach (var picture in pack.pictures) _packedTextureOwners.Add(picture, pack);
+            return (string.Join(",", handles), textures);
         }
 
-        static void PreparePackedPrefab(GameObject prefab, string id) {
+        static bool PreparePackedPrefab(GameObject prefab, string id, HashSet<Texture2D> pictures) {
+            bool painted = false;
             foreach (var component in prefab.GetComponentsInChildren<Component>(true)) {
                 if (component is Transform or MeshFilter or MeshRenderer or SkinnedMeshRenderer or Animation) continue;
                 throw new ArgumentException($"model pack prefab {id} contains a component other than meshes and legacy animation");
@@ -88,8 +149,13 @@ namespace OneJS.Models {
                     }
                     // Use the shader and variants shipped with the player for actors.
                     material.shader = shader;
+                    if (material.GetTexture(BaseMapId) is Texture2D picture) pictures.Add(picture);
+                    bool masked = material.GetTexture(PaintMaskId) != null;
+                    material.SetFloat(PaintedId, masked ? 1 : 0);
+                    painted |= masked;
                 }
             }
+            return painted;
         }
     }
 }

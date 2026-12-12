@@ -63,6 +63,7 @@ namespace OneJS.Models {
             public List<Material> colored;
             // A linear copy of its colour mask (ModelBridge.Colors.cs), null without one.
             public RenderTexture paintMask;
+            public bool hasColorMask;
             // Each skinned renderer's reach in its own space (PrepareSkins), and whether its actors
             // skin on the graphics card, asked at its first spawn, with the copies of its materials
             // that do (ModelBridge.GpuSkin.cs).
@@ -167,10 +168,8 @@ namespace OneJS.Models {
             public Color[] colors;
             // Added after its light, black for none: a body flashing bright when struck.
             public Color flash = Color.black;
-            // Its own texture (ModelBridge.Texture.cs): the one a cart gave, the bridge's copy of it, and the materials it wore before.
-            public Texture textureGiven;
-            public RenderTexture textureCopy;
-            public Material[][] ownMaterials;
+            // Source materials and per-slot overrides, made the first time it wears a picture.
+            public TextureSlot[][] textureSlots;
             // Applied to every clip, including one played after it was set.
             public float speed = 1;
             // Its renderers skinned on the graphics card, null for none, its clips' states, and
@@ -355,7 +354,7 @@ namespace OneJS.Models {
                     if (source == null || source.shader != ModelMaterialGenerator.ModelShader) continue;
                     copies ??= new Dictionary<Material, Material>();
                     if (!copies.TryGetValue(source, out var copy)) {
-                        copy = new Material(source) { name = source.name + " (vertex colours)" };
+                        copy = new Material(source) { name = source.name };
                         copy.EnableKeyword("_VERTEX_COLOR");
                         copies[source] = copy;
                     }
@@ -1152,6 +1151,9 @@ namespace OneJS.Models {
             StopWaterline();
             foreach (var m in _models.Values) Free(m);
             _models.Clear();
+#if ONEJS_ASSETBUNDLE
+            ReleasePackTextures();
+#endif
             _lights.Clear();
             if (_root != null) Kill(_root.gameObject);
             _root = null;

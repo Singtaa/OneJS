@@ -70,7 +70,7 @@ namespace OneJS.Models {
             if (!_actors.TryGetValue(actor, out var a)) return "";
             int n = rgb == null ? 0 : rgb.Length / 3;
             if (rgb != null && (rgb.Length % 3 != 0 || n > MaskColors)) return $"colors are {rgb.Length} numbers, and are three each for up to {MaskColors} colours";
-            if (n > 0 && (!_models.TryGetValue(a.model, out var m) || m.paintMask == null)) return "this model was loaded without a colorMask, which says where each colour goes";
+            if (n > 0 && (!_models.TryGetValue(a.model, out var m) || !m.hasColorMask)) return "this model was loaded without a colorMask, which says where each colour goes";
             if (n == 0) {
                 a.colors = null;
             } else {
@@ -94,6 +94,7 @@ namespace OneJS.Models {
             var copy = picture == null ? null : TakeNormalCopy(picture);
             ReleaseNormalCopy(m.paintMask);
             m.paintMask = copy;
+            m.hasColorMask = copy != null;
             foreach (var r in m.template.GetComponentsInChildren<Renderer>(true)) {
                 foreach (var material in r.sharedMaterials) {
                     if (material == null || material.shader != ModelMaterialGenerator.ModelShader) continue;
