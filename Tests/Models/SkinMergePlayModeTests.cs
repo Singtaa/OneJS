@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using OneJS.Models;
 using UnityEngine;
+using UnityEngine.LowLevel;
+using UnityEngine.PlayerLoop;
 using UnityEngine.TestTools;
 
 namespace OneJS.Tests.Models {
@@ -93,7 +95,10 @@ namespace OneJS.Tests.Models {
             ModelBridge.ActorObject(actor).GetComponentsInChildren<SkinnedMeshRenderer>(true);
 
         static SkinnedMeshRenderer[] Drawn(int actor) =>
-            Skins(actor).Where(skin => skin.enabled && skin.gameObject.activeInHierarchy).ToArray();
+            Skins(actor).Where(skin => skin.enabled && !skin.forceRenderingOff && skin.gameObject.activeInHierarchy).ToArray();
+
+        static string[] DrawnMaterials(int actor) =>
+            Drawn(actor).SelectMany(skin => skin.sharedMaterials).Select(material => material.name).OrderBy(name => name).ToArray();
 
         static SkinnedMeshRenderer Part(int actor, string part) => Skins(actor).Single(skin => skin.name == part);
 
@@ -382,6 +387,158 @@ namespace OneJS.Tests.Models {
             Assert.That(ModelBridge.Attach(held, actor, "hand", 0, 0, 0, 0, 0, 0, 0.25f), Is.EqualTo(""));
             Assert.That(ModelBridge.ActorObject(held).transform.parent, Is.SameAs(first),
                 "the first hand its parts name in their order, as before they were merged");
+        }
+
+        // The camera square on, 20 pixels a metre, so an actor at x = -2 is drawn 80 pixels left of one at x = 2.
+        void SquareScreen() {
+            if (_screen != null) Object.Destroy(_screen);
+            Screen();
+            ModelBridge.SceneCamera.orthographic = true;
+            ModelBridge.SceneCamera.orthographicSize = 4.5f;
+        }
+
+        // The camera sees the actor at x = -2 as it sees the one at x = 2, and sees something of it. In
+        // the pose they are held in, each is drawn over 50 pixels from 5 left of where it stands, so
+        // pixels 60 to 140 hold the first and nothing of the second.
+        void SeenAlike(string when) {
+            ModelBridge.SceneCamera.Render();
+            var was = RenderTexture.active;
+            RenderTexture.active = _screen;
+            int w = _screen.width, h = _screen.height;
+            var shot = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            shot.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            RenderTexture.active = was;
+            var pixels = shot.GetPixels32();
+            Object.Destroy(shot);
+            var back = pixels[0];
+            int drawn = 0, differ = 0;
+            for (int y = 0; y < h; y++) {
+                for (int x = 60; x < 140; x++) {
+                    Color32 left = pixels[y * w + x], right = pixels[y * w + x + 80];
+                    if (!Alike(right, back)) drawn++;
+                    if (!Alike(left, right)) differ++;
+                }
+            }
+            Assert.That(drawn, Is.GreaterThan(0), $"{when}: the camera sees nothing of the actor drawn apart");
+            Assert.That(differ, Is.LessThanOrEqualTo(drawn / 50), $"{when}: {differ} of {drawn} pixels differ from the actor drawn apart");
+        }
+
+        static bool Alike(Color32 a, Color32 b) => Mathf.Abs(a.r - b.r) <= 8 && Mathf.Abs(a.g - b.g) <= 8 && Mathf.Abs(a.b - b.b) <= 8;
+
+        // Two actors in a pose showing Body and Hat, at x = -2 and x = 2: the first through ShowPart,
+        // so merged, the second never, its other parts switched off by hand. `before` runs on each first.
+        IEnumerator Pair(System.Action<int, int> done, System.Action<int> before = null) {
+            int model = 0, merged = 0, apart = 0;
+            yield return Load(m => model = m);
+            yield return Dressed(model, -2, (a, _) => merged = a);
+            yield return Dressed(model, 2, (a, _) => apart = a);
+            before?.Invoke(merged);
+            before?.Invoke(apart);
+            foreach (var part in new[] { "Coat", "Boots", "Cape" }) {
+                ModelBridge.ShowPart(merged, part, false);
+                Part(apart, part).enabled = false;
+            }
+            yield return Draw();
+            done(merged, apart);
+        }
+
+        // Body and Hat merged, then `change` on both actors with no ShowPart: the next frame the camera
+        // sees the merged one as the one never merged, and it draws the same materials. Then `undo`, the
+        // same again, and the merged one stays drawn apart.
+        IEnumerator Watched(System.Action<int> change, System.Action<int> undo = null, System.Action<int> before = null) {
+            SquareScreen();
+            int merged = 0, apart = 0;
+            yield return Pair((a, b) => (merged, apart) = (a, b), before);
+            Assert.That(Drawn(merged).Select(skin => skin.name), Is.EqualTo(new[] { "Body" }), "Body and Hat draw as one");
+            SeenAlike("merged");
+            change(merged);
+            change(apart);
+            yield return null;
+            SeenAlike("the next frame");
+            Assert.That(DrawnMaterials(merged), Is.EqualTo(DrawnMaterials(apart)), "it draws the materials it would apart");
+            if (undo == null) yield break;
+            undo(merged);
+            undo(apart);
+            yield return null;
+            SeenAlike("put back");
+            Assert.That(DrawnMaterials(merged), Is.EqualTo(DrawnMaterials(apart)));
+            Assert.That(Drawn(merged).Length, Is.EqualTo(2), "and it stays drawn apart");
+        }
+
+        [UnityTest]
+        public IEnumerator AMergedPartSwitchedOff_IsDrawnApart_TheNextFrame() =>
+            Watched(a => Part(a, "Hat").gameObject.SetActive(false), a => Part(a, "Hat").gameObject.SetActive(true));
+
+        [UnityTest]
+        public IEnumerator ThePartDrawingTheMerge_SwitchedOff_LeavesTheOthersDrawn() =>
+            Watched(a => Part(a, "Body").gameObject.SetActive(false), a => Part(a, "Body").gameObject.SetActive(true));
+
+        [UnityTest]
+        public IEnumerator AMergedPartsParent_SwitchedOff_HidesItAlone() =>
+            Watched(a => Part(a, "Hat").transform.parent.gameObject.SetActive(false),
+                a => Part(a, "Hat").transform.parent.gameObject.SetActive(true),
+                a => {
+                    var hat = Part(a, "Hat").transform;
+                    var brim = new GameObject("Brim").transform;
+                    brim.SetParent(hat.parent, false);
+                    hat.SetParent(brim, true);
+                });
+
+        [UnityTest]
+        public IEnumerator AClipSwitchingOffTheRendererDrawingTheMerge_LeavesTheOthersDrawn() =>
+            Watched(a => {
+                var anim = ModelBridge.ActorObject(a).GetComponentInChildren<Animation>(true);
+                var body = Part(a, "Body").transform;
+                var path = body.name;
+                for (var t = body.parent; t != anim.transform; t = t.parent) path = $"{t.name}/{path}";
+                var clip = new AnimationClip { legacy = true, wrapMode = WrapMode.ClampForever };
+                clip.SetCurve(path, typeof(SkinnedMeshRenderer), "m_Enabled", AnimationCurve.Constant(0, 1, 0));
+                anim.AddClip(clip, "Off");
+                anim["Off"].layer = 1;
+                anim.Play("Off", PlayMode.StopSameLayer);
+            });
+
+        [UnityTest]
+        public IEnumerator PartsOnOtherLayers_KeepRenderersOfTheirOwn_ForEitherCamera() {
+            SquareScreen();
+            int merged = 0, apart = 0;
+            yield return Pair((a, b) => (merged, apart) = (a, b), a => Part(a, "Hat").gameObject.layer = 9);
+            Assert.That(Drawn(merged).Select(skin => skin.name), Is.EqualTo(new[] { "Body", "Hat" }), "Hat drawn by its own renderer");
+            ModelBridge.SceneCamera.cullingMask = ~(1 << 9);
+            SeenAlike("Hat's layer culled");
+            ModelBridge.SceneCamera.cullingMask = 1 << 9;
+            SeenAlike("only Hat's layer drawn");
+        }
+
+        [UnityTest]
+        public IEnumerator PartsNotRendered_KeepRenderersOfTheirOwn() {
+            foreach (var part in new[] { "Hat", "Body" }) {
+                SquareScreen();
+                int merged = 0, apart = 0;
+                yield return Pair((a, b) => (merged, apart) = (a, b), a => Part(a, part).forceRenderingOff = true);
+                Assert.That(Part(merged, part).sharedMesh, Is.SameAs(Part(apart, part).sharedMesh), $"{part} keeps its own mesh");
+                SeenAlike($"{part} not rendered");
+                Assert.That(DrawnMaterials(merged), Is.EqualTo(DrawnMaterials(apart)));
+                ModelBridge.DisposeAll();
+            }
+        }
+
+        // Legacy Animation writes in PreLateUpdate, before the step that dresses actors, which runs in
+        // PostLateUpdate before Unity skins the frame: so a clip's writes are seen the frame they are made.
+        [UnityTest]
+        public IEnumerator TheDressingStep_RunsAfterLegacyAnimation_AndBeforeSkinning() {
+            int model = 0;
+            yield return Load(m => model = m);
+            int actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
+            ModelBridge.ShowPart(actor, "Hat", false);
+            var loop = PlayerLoop.GetCurrentPlayerLoop().subSystemList;
+            var phases = loop.Select(phase => phase.type).ToList();
+            int pre = phases.IndexOf(typeof(PreLateUpdate)), post = phases.IndexOf(typeof(PostLateUpdate));
+            Assert.That(pre, Is.GreaterThanOrEqualTo(0).And.LessThan(post));
+            Assert.That(loop[pre].subSystemList.Select(step => step.type), Contains.Item(typeof(PreLateUpdate.LegacyAnimationUpdate)));
+            var steps = loop[post].subSystemList.Select(step => step.type.Name).ToList();
+            int dress = steps.IndexOf("DressSkins"), skinning = steps.IndexOf(nameof(PostLateUpdate.UpdateAllSkinnedMeshes));
+            Assert.That(dress, Is.GreaterThanOrEqualTo(0).And.LessThan(skinning));
         }
     }
 }
