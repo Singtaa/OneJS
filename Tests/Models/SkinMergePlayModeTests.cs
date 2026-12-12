@@ -16,25 +16,34 @@ namespace OneJS.Tests.Models {
     /// same bounds and the same vertices posed, merged again whenever a part is shown or hidden,
     /// and one mesh for every actor showing the same parts. The fixture is dress.glb: five parts
     /// on a rig of two joints, Coat with two materials, Cape bound through a second skin that
-    /// lists the joints the other way round.
+    /// lists the joints the other way round. twins.glb has two joints named `hand`.
     /// </summary>
     public class SkinMergePlayModeTests {
         static readonly string[] AllParts = { "Body", "Hat", "Coat", "Boots", "Cape" };
 
+        int _budget;
+
         [SetUp]
-        public void OnTheCpu() => ModelBridge.GpuSkinning = false;
+        public void OnTheCpu() {
+            ModelBridge.GpuSkinning = false;
+            _budget = ModelBridge.MergeVerticesPerFrame;
+        }
 
         RenderTexture _screen;
         Texture2D _red;
+        Material _glass;
 
         [TearDown]
         public void Clean() {
             ModelBridge.DisposeAll();
             ModelBridge.GpuSkinning = false;
+            ModelBridge.MergeVerticesPerFrame = _budget;
             if (_screen != null) Object.Destroy(_screen);
             if (_red != null) Object.Destroy(_red);
+            if (_glass != null) Object.Destroy(_glass);
             _screen = null;
             _red = null;
+            _glass = null;
         }
 
         static string Fixture(string file, [CallerFilePath] string here = "") =>
@@ -83,7 +92,10 @@ namespace OneJS.Tests.Models {
         static SkinnedMeshRenderer[] Skins(int actor) =>
             ModelBridge.ActorObject(actor).GetComponentsInChildren<SkinnedMeshRenderer>(true);
 
-        static SkinnedMeshRenderer[] Drawn(int actor) => Skins(actor).Where(skin => skin.enabled).ToArray();
+        static SkinnedMeshRenderer[] Drawn(int actor) =>
+            Skins(actor).Where(skin => skin.enabled && skin.gameObject.activeInHierarchy).ToArray();
+
+        static SkinnedMeshRenderer Part(int actor, string part) => Skins(actor).Single(skin => skin.name == part);
 
         static Dictionary<string, Seen> Look(int actor) =>
             Skins(actor).ToDictionary(skin => skin.name, skin => new Seen {
@@ -264,6 +276,112 @@ namespace OneJS.Tests.Models {
             Assert.That(own.Length, Is.EqualTo(1), "the actor's own parts draw as one");
             Assert.That(carried.enabled, Is.True, "what it carries is drawn");
             Assert.That(carried.sharedMesh, Is.SameAs(carriedMesh), "as its own mesh");
+        }
+
+        [UnityTest]
+        public IEnumerator APartOnAnInactiveObject_StaysOutOfTheMerge_AsItWas() {
+            int model = 0;
+            yield return Load(m => model = m);
+            Screen();
+            int a = 0, b = 0;
+            Dictionary<string, Seen> lookA = null, lookB = null;
+            yield return Dressed(model, -2, (actor, look) => (a, lookA) = (actor, look));
+            yield return Dressed(model, 2, (actor, look) => (b, lookB) = (actor, look));
+            // On a, a part another's renderer would draw; on b, the part whose renderer would draw the rest.
+            var hat = Part(a, "Hat");
+            var body = Part(b, "Body");
+            var hatMesh = hat.sharedMesh;
+            var bodyMesh = body.sharedMesh;
+            hat.gameObject.SetActive(false);
+            body.gameObject.SetActive(false);
+            ModelBridge.ShowPart(a, "Boots", false);
+            ModelBridge.ShowPart(b, "Boots", false);
+            yield return Draw();
+            DrawsAsOne(a, lookA, "Body", "Coat", "Cape");
+            DrawsAsOne(b, lookB, "Hat", "Coat", "Cape");
+            Assert.That(hat.gameObject.activeSelf || body.gameObject.activeSelf, Is.False, "both stay inactive");
+            Assert.That(hat.enabled && body.enabled, Is.True, "and as they were");
+            Assert.That(hat.sharedMesh, Is.SameAs(hatMesh));
+            Assert.That(body.sharedMesh, Is.SameAs(bodyMesh));
+        }
+
+        [UnityTest]
+        public IEnumerator ActorsDressedAgain_DrawWhatTheyShow_TheNextFrame_WhileTheirMeshesWait() {
+            int model = 0;
+            yield return Load(m => model = m);
+            Screen();
+            var actors = new int[4];
+            var looks = new Dictionary<string, Seen>[4];
+            for (int i = 0; i < actors.Length; i++) {
+                int at = i;
+                yield return Dressed(model, -3 + 2 * at, (actor, look) => (actors[at], looks[at]) = (actor, look));
+            }
+            foreach (var actor in actors) ModelBridge.ShowPart(actor, "Boots", false);
+            yield return Draw();
+            foreach (var actor in actors) Assert.That(Drawn(actor).Length, Is.EqualTo(1));
+
+            // One actor dressed a frame, so three of four wait for theirs.
+            ModelBridge.MergeVerticesPerFrame = 1;
+            foreach (var actor in actors) {
+                ModelBridge.ShowPart(actor, "Boots", true);
+                ModelBridge.ShowPart(actor, "Hat", false);
+            }
+            yield return null;
+            ModelBridge.SceneCamera.Render();
+            Assert.That(ModelBridge.ActorsToDress, Is.GreaterThan(0), "some actors still wait for their meshes");
+            var shown = new[] { "Body", "Coat", "Boots", "Cape" };
+            for (int i = 0; i < actors.Length; i++) {
+                Assert.That(Drawn(actors[i]).SelectMany(skin => skin.sharedMaterials), Is.EqualTo(shown.SelectMany(part => looks[i][part].materials)),
+                    $"actor {i} draws what it shows, merged or apart");
+            }
+            yield return Draw();
+            for (int i = 0; i < actors.Length; i++) DrawsAsOne(actors[i], looks[i], shown);
+        }
+
+        [UnityTest]
+        public IEnumerator PartsDrawnDifferently_KeepRenderersOfTheirOwn() {
+            int model = 0;
+            yield return Load(m => model = m);
+            Screen();
+            int actor = 0;
+            Dictionary<string, Seen> apart = null;
+            yield return Dressed(model, 0, (a, look) => (actor, apart) = (a, look));
+            // Skinned with fewer joints a vertex, lit by other lights, and seen through.
+            var hat = Part(actor, "Hat");
+            var cape = Part(actor, "Cape");
+            var boots = Part(actor, "Boots");
+            hat.quality = SkinQuality.Bone1;
+            cape.renderingLayerMask = Part(actor, "Body").renderingLayerMask == 2u ? 4u : 2u;
+            _glass = new Material(boots.sharedMaterial) { name = "glass", renderQueue = 3000 };
+            boots.sharedMaterial = _glass;
+            var own = new[] { hat, cape, boots }.ToDictionary(skin => skin, skin => skin.sharedMesh);
+            ModelBridge.ShowPart(actor, "Body", false);
+            ModelBridge.ShowPart(actor, "Body", true);
+            yield return Draw();
+            var drawn = Drawn(actor);
+            Assert.That(drawn.Select(skin => skin.name), Is.EqualTo(new[] { "Body", "Hat", "Boots", "Cape" }), "Coat drawn with Body, the rest apart");
+            Assert.That(drawn[0].sharedMaterials, Is.EqualTo(apart["Body"].materials.Concat(apart["Coat"].materials)));
+            foreach (var (skin, mesh) in own) Assert.That(skin.sharedMesh, Is.SameAs(mesh), $"{skin.name} draws its own mesh");
+            Assert.That(hat.quality, Is.EqualTo(SkinQuality.Bone1));
+            Assert.That(boots.sharedMaterial, Is.SameAs(_glass));
+        }
+
+        [UnityTest]
+        public IEnumerator AnActorAttachedAfterDressing_HangsOnTheJointItWouldHaveBefore() {
+            int model = 0, carried = 0;
+            yield return Load(m => model = m, "twins.glb");
+            yield return Load(m => carried = m, "reach.glb");
+            Screen();
+            int actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
+            var first = ModelBridge.ActorObject(actor).GetComponentsInChildren<Transform>(true)
+                .Single(t => t.name == "hand" && t.parent.name == "root");
+            ModelBridge.ShowPart(actor, "Left", false);
+            yield return Draw();
+            Assert.That(Drawn(actor).Select(skin => skin.name), Is.EqualTo(new[] { "Head" }), "Head and Right draw as one");
+            int held = ModelBridge.Spawn(carried, 0, 0, 0, 0, 0.25f, false, false);
+            Assert.That(ModelBridge.Attach(held, actor, "hand", 0, 0, 0, 0, 0, 0, 0.25f), Is.EqualTo(""));
+            Assert.That(ModelBridge.ActorObject(held).transform.parent, Is.SameAs(first),
+                "the first hand its parts name in their order, as before they were merged");
         }
     }
 }

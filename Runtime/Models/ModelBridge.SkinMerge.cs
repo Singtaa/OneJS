@@ -22,11 +22,16 @@ namespace OneJS.Models {
     // same mesh, and it goes with the last of them.
     //
     // A part is merged when it is skinned on the CPU (a skin on the graphics card costs the CPU
-    // no skinning: ModelBridge.GpuSkin.cs), its mesh can be read, it has no blend shapes, a
-    // material a submesh, and its bounds are kept in the first part's root joint's space. The
-    // others stay renderers of their own, as does what is attached to the actor, which is an actor
-    // of its own. A part's own mesh, joints, materials and bounds are kept here, so a picture worn
-    // by one of its materials (ModelBridge.Texture.cs) lands on its submesh and stays with it.
+    // no skinning: ModelBridge.GpuSkin.cs), its object is active under the actor, its mesh can be
+    // read, it has no blend shapes, a material a submesh and every material opaque or cut out (one
+    // renderer draws its submeshes in one order, so a see-through part would lose its sorting),
+    // its bounds are kept in the first part's root joint's space, and its renderer is set as the
+    // first part's is (joints a vertex, rendering layers, probes, sorting): the merged mesh is drawn
+    // the way the first part's renderer is. The others stay renderers of their own, as does what
+    // is attached to the actor, which is an actor of its own. A part's own mesh, joints, materials
+    // and bounds are kept here, so a picture worn by one of its materials (ModelBridge.Texture.cs)
+    // lands on its submesh and stays with it, and a joint is found by name in the joints the parts
+    // were spawned with (ModelBridge.Attach.cs).
     //
     // The parts are merged once a frame, not as each is shown or hidden: a look hides twenty parts
     // a call at a time, and each set on the way would be a mesh of its own. That is a step of the
@@ -35,13 +40,14 @@ namespace OneJS.Models {
     // another mesh after it was skinned is drawn from buffers the size of the old one, and Unity
     // stops drawing it. Dressing takes at most MergeBudgetMs a frame and MergeVerticesPerFrame of
     // merged meshes put on renderers, and at least one actor, so a crowd dressed at once is dressed
-    // over a few frames; an actor still waiting draws its parts apart, as before. The vertices are
-    // Unity's side of it, which no clock here sees: a renderer given a larger mesh than it skinned
-    // before makes its skinning buffers again as it skins (115 villagers of 6,355 vertices each,
-    // dressed in one frame, added 34 ms to it on the web player on an M4 Pro, 12 Dec 2026).
+    // over a few frames. The vertices are Unity's side of it, which no clock here sees: a renderer
+    // given a larger mesh than it skinned before makes its skinning buffers again as it skins (115
+    // villagers of 6,355 vertices each, dressed in one frame, added 34 ms to it on the web player
+    // on an M4 Pro, 12 Dec 2026). An actor whose shown parts change draws them apart at once, as an
+    // actor never merged does, until its turn comes, so it never draws a look it no longer wears.
     public static partial class ModelBridge {
         const double MergeBudgetMs = 2;
-        const int MergeVerticesPerFrame = 60000;
+        internal static int MergeVerticesPerFrame = 60000;
 
         /// <summary>An actor's parts that can be merged, as it was spawned with them, and what it shows.</summary>
         sealed class Outfit {
@@ -56,18 +62,22 @@ namespace OneJS.Models {
             // The part whose renderer draws the merged mesh, -1 while none does.
             public int host = -1;
             public MergedSkin worn;
+            // The parts in it, by their place here, in order.
+            public int[] wornParts;
         }
 
         // An actor with fewer than two parts to merge.
         static readonly Outfit Unmerged = new() { parts = Array.Empty<int>() };
 
-        /// <summary>One merged mesh, kept by its model and the parts it holds, and the actors drawing it.</summary>
+        /// <summary>
+        /// One merged mesh, kept by its model and the renderers whose parts it holds, and the actors
+        /// drawing it. Actors of one model can leave different parts out of their outfits (an
+        /// inactive object, a renderer set otherwise), so nothing here counts by an outfit's places.
+        /// </summary>
         sealed class MergedSkin {
             public string key;
             public Mesh mesh;
-            // The parts it holds, by their place in the Outfit, in order.
-            public int[] parts;
-            // Each of its joints, as a part and that part's joint.
+            // Each of its joints, as the place of its part among the parts it holds, and that part's joint.
             public int[] jointPart, jointIndex;
             public int users;
         }
@@ -76,6 +86,7 @@ namespace OneJS.Models {
         static readonly HashSet<Actor> _toDress = new();
         static readonly List<Actor> _dressing = new();
         static readonly List<int> _shownParts = new();
+        static readonly List<int> _shownRenderers = new();
 
         internal static int MergedSkinCount => _mergedSkins.Count;
         internal static int ActorsToDress => _toDress.Count;
@@ -89,13 +100,18 @@ namespace OneJS.Models {
             Transform space = null;
             // Unity hands out a copy of a renderer's joints each time they are asked for.
             var bones = new List<Transform[]>();
+            SkinnedMeshRenderer first = null;
             for (int i = 0; i < a.renderers.Length; i++) {
-                if (a.renderers[i] is not SkinnedMeshRenderer skin) continue;
+                if (a.renderers[i] is not SkinnedMeshRenderer skin || !ActiveUnder(skin.transform, a.go.transform)) continue;
                 var joints = skin.bones;
                 if (!Mergeable(skin, joints)) continue;
                 var root = skin.rootBone != null ? skin.rootBone : skin.transform;
-                if (parts.Count == 0) space = root;
-                else if (root != space) continue;
+                if (first == null) {
+                    first = skin;
+                    space = root;
+                } else if (root != space || !DrawnAlike(first, skin)) {
+                    continue;
+                }
                 parts.Add(i);
                 bones.Add(joints);
             }
@@ -120,9 +136,36 @@ namespace OneJS.Models {
             var mesh = skin.sharedMesh;
             if (mesh == null || !mesh.isReadable || mesh.blendShapeCount > 0 || bones == null || bones.Length == 0) return false;
             if (mesh.bindposeCount < bones.Length || !mesh.HasVertexAttribute(VertexAttribute.BlendIndices)) return false;
-            if (skin.sharedMaterials.Length != mesh.subMeshCount) return false;
+            var materials = skin.sharedMaterials;
+            if (materials.Length != mesh.subMeshCount) return false;
+            foreach (var material in materials) if (material == null || material.renderQueue > (int)RenderQueue.GeometryLast) return false;
             foreach (var bone in bones) if (bone == null) return false;
             return true;
+        }
+
+        // Whether `t` and every object above it up to the actor's own is active.
+        static bool ActiveUnder(Transform t, Transform actor) {
+            for (; t != null && t != actor; t = t.parent) if (!t.gameObject.activeSelf) return false;
+            return t == actor;
+        }
+
+        // Whether two renderers draw what they are given alike, so one can draw the other's mesh.
+        static bool DrawnAlike(SkinnedMeshRenderer a, SkinnedMeshRenderer b) =>
+            a.quality == b.quality && a.renderingLayerMask == b.renderingLayerMask
+            && a.shadowCastingMode == b.shadowCastingMode && a.receiveShadows == b.receiveShadows
+            && a.lightProbeUsage == b.lightProbeUsage && a.reflectionProbeUsage == b.reflectionProbeUsage
+            && a.probeAnchor == b.probeAnchor && a.motionVectorGenerationMode == b.motionVectorGenerationMode
+            && a.skinnedMotionVectors == b.skinnedMotionVectors && a.allowOcclusionWhenDynamic == b.allowOcclusionWhenDynamic
+            && a.sortingLayerID == b.sortingLayerID && a.sortingOrder == b.sortingOrder
+            && a.rendererPriority == b.rendererPriority && a.updateWhenOffscreen == b.updateWhenOffscreen;
+
+        /// <summary>
+        /// The joints a renderer of the actor was spawned with: for a merged part its own, whichever
+        /// renderer draws it now.
+        /// </summary>
+        static Transform[] SpawnedBones(Actor a, int renderer, SkinnedMeshRenderer skin) {
+            int k = a.outfit == null ? -1 : Array.IndexOf(a.outfit.parts, renderer);
+            return k < 0 ? skin.bones : a.outfit.bones[k];
         }
 
         // Shows or hides one of an actor's parts that can be merged. False for any other part.
@@ -132,8 +175,10 @@ namespace OneJS.Models {
             if (k < 0) return false;
             if (d.shown[k] == show) return true;
             d.shown[k] = show;
-            // Drawn apart, it shows or hides at once, as a part that cannot be merged does.
-            if (d.host < 0) d.skins[k].enabled = show;
+            // Apart until it is dressed again, so the part shows or hides at once, as one that
+            // cannot be merged does.
+            if (d.host >= 0) DrawApart(d);
+            else d.skins[k].enabled = show;
             if (_toDress.Add(a) && _toDress.Count == 1) JoinPlayerLoop(true);
             return true;
         }
@@ -190,11 +235,12 @@ namespace OneJS.Models {
             _shownParts.Clear();
             for (int k = 0; k < d.shown.Length; k++) if (d.shown[k]) _shownParts.Add(k);
             if (_shownParts.Count < 2) {
-                Undress(d);
-                for (int k = 0; k < d.skins.Length; k++) d.skins[k].enabled = d.shown[k];
+                DrawApart(d);
                 return 0;
             }
-            var key = $"{a.model}:{string.Join(",", _shownParts)}";
+            _shownRenderers.Clear();
+            foreach (var k in _shownParts) _shownRenderers.Add(d.parts[k]);
+            var key = $"{a.model}:{string.Join(",", _shownRenderers)}";
             if (!_mergedSkins.TryGetValue(key, out var merged)) {
                 merged = MergeSkins(key, d, _shownParts);
                 _mergedSkins.Add(key, merged);
@@ -205,26 +251,30 @@ namespace OneJS.Models {
             if (d.host >= 0 && d.host != host) WearOwn(d, d.host);
             var skin = d.skins[host];
             var bones = new Transform[merged.jointPart.Length];
-            for (int j = 0; j < bones.Length; j++) bones[j] = d.bones[merged.jointPart[j]][merged.jointIndex[j]];
+            for (int j = 0; j < bones.Length; j++) bones[j] = d.bones[_shownParts[merged.jointPart[j]]][merged.jointIndex[j]];
+            var parts = _shownParts.ToArray();
             skin.sharedMesh = merged.mesh;
             skin.bones = bones;
-            skin.sharedMaterials = MergedMaterials(d, merged.parts);
+            skin.sharedMaterials = MergedMaterials(d, parts);
             var bounds = d.bounds[host];
-            foreach (var k in merged.parts) bounds.Encapsulate(d.bounds[k]);
+            foreach (var k in parts) bounds.Encapsulate(d.bounds[k]);
             skin.localBounds = bounds;
             for (int k = 0; k < d.skins.Length; k++) d.skins[k].enabled = k == host;
             d.host = host;
             d.worn = merged;
+            d.wornParts = parts;
             LetGo(old);
             return merged.mesh.vertexCount;
         }
 
-        // Back to drawing its parts apart.
-        static void Undress(Outfit d) {
+        // Back to drawing the parts it shows apart.
+        static void DrawApart(Outfit d) {
             if (d.host >= 0) WearOwn(d, d.host);
             d.host = -1;
             LetGo(d.worn);
             d.worn = null;
+            d.wornParts = null;
+            for (int k = 0; k < d.skins.Length; k++) d.skins[k].enabled = d.shown[k];
         }
 
         static void WearOwn(Outfit d, int k) {
@@ -273,7 +323,7 @@ namespace OneJS.Models {
             }
             d.materials[k] = materials;
             if (k != d.host) d.skins[k].sharedMaterials = materials;
-            if (d.host >= 0) d.skins[d.host].sharedMaterials = MergedMaterials(d, d.worn.parts);
+            if (d.host >= 0) d.skins[d.host].sharedMaterials = MergedMaterials(d, d.wornParts);
         }
 
         // The actor is going away, so there is nothing to put back on its renderers.
@@ -315,7 +365,7 @@ namespace OneJS.Models {
                     if (!joints.TryGetValue(joint, out var at)) {
                         at = bindposes.Count;
                         joints.Add(joint, at);
-                        jointPart.Add(k);
+                        jointPart.Add(s);
                         jointIndex.Add(j);
                         bindposes.Add(poses[j]);
                     }
@@ -412,8 +462,7 @@ namespace OneJS.Models {
             merged.RecalculateBounds();
 
             return new MergedSkin {
-                key = key, mesh = merged, parts = shown.ToArray(),
-                jointPart = jointPart.ToArray(), jointIndex = jointIndex.ToArray(),
+                key = key, mesh = merged, jointPart = jointPart.ToArray(), jointIndex = jointIndex.ToArray(),
             };
         }
 

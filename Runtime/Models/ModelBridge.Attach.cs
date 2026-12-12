@@ -58,11 +58,12 @@ namespace OneJS.Models {
             return new[] { p.x, p.y, p.z, q.x, q.y, q.z, q.w, t.localScale.x };
         }
 
-        // The joint of that name of the skins an actor was spawned with, on the CPU or the graphics card.
+        // The joint of that name of the skins an actor was spawned with, on the CPU or the graphics
+        // card, in the order it has them: merged parts are read as they were (SpawnedBones).
         static Transform JointOf(Actor b, string joint) {
-            foreach (var r in b.renderers) {
-                if (r is not SkinnedMeshRenderer skin) continue;
-                foreach (var candidate in skin.bones) if (candidate != null && candidate.name == joint) return candidate;
+            for (int i = 0; i < b.renderers.Length; i++) {
+                if (b.renderers[i] is not SkinnedMeshRenderer skin) continue;
+                foreach (var candidate in SpawnedBones(b, i, skin)) if (candidate != null && candidate.name == joint) return candidate;
             }
             if (b.gpuSkins != null) {
                 foreach (var s in b.gpuSkins) {
