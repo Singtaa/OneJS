@@ -66,6 +66,7 @@ namespace OneJS.Models {
             // Where each part is in the actor's renderers.
             public int[] parts;
             public SkinnedMeshRenderer[] skins;
+            public GameObject[] objects;
             public Mesh[] meshes;
             public Transform[][] bones;
             public Material[][] materials;
@@ -137,13 +138,14 @@ namespace OneJS.Models {
             if (parts.Count < 2) return a.outfit = Unmerged;
             int n = parts.Count;
             var d = new Outfit {
-                parts = parts.ToArray(), skins = new SkinnedMeshRenderer[n], meshes = new Mesh[n],
+                parts = parts.ToArray(), skins = new SkinnedMeshRenderer[n], objects = new GameObject[n], meshes = new Mesh[n],
                 bones = bones.ToArray(), materials = new Material[n][], bounds = new Bounds[n], shown = new bool[n],
                 own = new bool[n],
             };
             for (int k = 0; k < n; k++) {
                 var skin = (SkinnedMeshRenderer)a.renderers[parts[k]];
                 d.skins[k] = skin;
+                d.objects[k] = skin.gameObject;
                 d.meshes[k] = skin.sharedMesh;
                 d.materials[k] = skin.sharedMaterials;
                 d.bounds[k] = skin.localBounds;
@@ -237,7 +239,10 @@ namespace OneJS.Models {
 
         /// <summary>
         /// Draws apart, and queues to be dressed again, every merged actor a part of whose merge
-        /// something other than ShowPart has shown or hidden since it was dressed.
+        /// something other than ShowPart has shown or hidden since it was dressed. An actor that
+        /// is not itself active draws nothing and is looked at the frame it is active again, before
+        /// it is skinned, so while it is, a part active in the hierarchy is active under the actor:
+        /// two reads a part.
         /// </summary>
         static void WatchWorn() {
             if (_wearing.Count == 0) return;
@@ -248,8 +253,10 @@ namespace OneJS.Models {
                     _changed.Add(a);
                     continue;
                 }
+                if (!a.go.activeInHierarchy) continue;
+                var d = a.outfit;
                 bool changed = false;
-                foreach (var k in a.outfit.wornParts) changed |= Disowned(a, a.outfit, k);
+                foreach (var k in d.wornParts) changed |= Disowned(d, k, d.objects[k].activeInHierarchy);
                 if (changed) _changed.Add(a);
             }
             foreach (var a in _changed) {
@@ -264,12 +271,13 @@ namespace OneJS.Models {
         }
 
         // Whether something other than ShowPart showed or hid part `k` since OneJS last did: its
-        // object or one above it in the actor switched off, or its renderer switched otherwise than
-        // OneJS left it. If so the part leaves the merge for good, its renderer left as it was, or,
-        // under an object switched off, as ShowPart last left it, for when the object comes back.
-        static bool Disowned(Actor a, Outfit d, int k) {
+        // object or one above it in the actor switched off (`active` false), or its renderer
+        // switched otherwise than OneJS left it. If so the part leaves the merge for good, its
+        // renderer left as it was, or, under an object switched off, as ShowPart last left it, for
+        // when the object comes back.
+        static bool Disowned(Outfit d, int k, bool active) {
             var skin = d.skins[k];
-            if (!ActiveUnder(skin.transform, a.go.transform)) {
+            if (!active) {
                 d.own[k] = true;
                 skin.enabled = d.shown[k];
                 return true;
@@ -304,7 +312,7 @@ namespace OneJS.Models {
             var d = a.outfit;
             if (a.go == null || d == null || d.parts.Length == 0) return 0;
             _shownParts.Clear();
-            for (int k = 0; k < d.shown.Length; k++) if (d.shown[k] && !d.own[k] && !Disowned(a, d, k)) _shownParts.Add(k);
+            for (int k = 0; k < d.shown.Length; k++) if (d.shown[k] && !d.own[k] && !Disowned(d, k, ActiveUnder(d.objects[k].transform, a.go.transform))) _shownParts.Add(k);
             if (_shownParts.Count < 2) {
                 DrawApart(a);
                 return 0;
