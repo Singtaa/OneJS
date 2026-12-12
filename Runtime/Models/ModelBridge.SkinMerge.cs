@@ -33,10 +33,15 @@ namespace OneJS.Models {
     // player loop after every script's Update and LateUpdate, where a cart's frame runs, and before
     // Unity skins the frame's meshes (PostLateUpdate.UpdateAllSkinnedMeshes): a renderer given
     // another mesh after it was skinned is drawn from buffers the size of the old one, and Unity
-    // stops drawing it. A mesh still to be made takes at most MergeBudgetMs a frame, and at least
-    // one mesh; an actor whose mesh has to wait draws its parts apart until it is made, as before.
+    // stops drawing it. Dressing takes at most MergeBudgetMs a frame and MergeVerticesPerFrame of
+    // merged meshes put on renderers, and at least one actor, so a crowd dressed at once is dressed
+    // over a few frames; an actor still waiting draws its parts apart, as before. The vertices are
+    // Unity's side of it, which no clock here sees: a renderer given a larger mesh than it skinned
+    // before makes its skinning buffers again as it skins (115 villagers of 6,355 vertices each,
+    // dressed in one frame, added 34 ms to it on the web player on an M4 Pro, 12 Dec 2026).
     public static partial class ModelBridge {
         const double MergeBudgetMs = 2;
+        const int MergeVerticesPerFrame = 60000;
 
         /// <summary>An actor's parts that can be merged, as it was spawned with them, and what it shows.</summary>
         sealed class Outfit {
@@ -82,24 +87,28 @@ namespace OneJS.Models {
             if (!Playing || a.gpuSkins != null) return a.outfit = Unmerged;
             var parts = new List<int>();
             Transform space = null;
+            // Unity hands out a copy of a renderer's joints each time they are asked for.
+            var bones = new List<Transform[]>();
             for (int i = 0; i < a.renderers.Length; i++) {
-                if (a.renderers[i] is not SkinnedMeshRenderer skin || !Mergeable(skin)) continue;
+                if (a.renderers[i] is not SkinnedMeshRenderer skin) continue;
+                var joints = skin.bones;
+                if (!Mergeable(skin, joints)) continue;
                 var root = skin.rootBone != null ? skin.rootBone : skin.transform;
                 if (parts.Count == 0) space = root;
                 else if (root != space) continue;
                 parts.Add(i);
+                bones.Add(joints);
             }
             if (parts.Count < 2) return a.outfit = Unmerged;
             int n = parts.Count;
             var d = new Outfit {
                 parts = parts.ToArray(), skins = new SkinnedMeshRenderer[n], meshes = new Mesh[n],
-                bones = new Transform[n][], materials = new Material[n][], bounds = new Bounds[n], shown = new bool[n],
+                bones = bones.ToArray(), materials = new Material[n][], bounds = new Bounds[n], shown = new bool[n],
             };
             for (int k = 0; k < n; k++) {
                 var skin = (SkinnedMeshRenderer)a.renderers[parts[k]];
                 d.skins[k] = skin;
                 d.meshes[k] = skin.sharedMesh;
-                d.bones[k] = skin.bones;
                 d.materials[k] = skin.sharedMaterials;
                 d.bounds[k] = skin.localBounds;
                 d.shown[k] = skin.enabled;
@@ -107,9 +116,8 @@ namespace OneJS.Models {
             return a.outfit = d;
         }
 
-        static bool Mergeable(SkinnedMeshRenderer skin) {
+        static bool Mergeable(SkinnedMeshRenderer skin, Transform[] bones) {
             var mesh = skin.sharedMesh;
-            var bones = skin.bones;
             if (mesh == null || !mesh.isReadable || mesh.blendShapeCount > 0 || bones == null || bones.Length == 0) return false;
             if (mesh.bindposeCount < bones.Length || !mesh.HasVertexAttribute(VertexAttribute.BlendIndices)) return false;
             if (skin.sharedMaterials.Length != mesh.subMeshCount) return false;
@@ -155,38 +163,41 @@ namespace OneJS.Models {
             }
         }
 
-        /// <summary>Merges the parts of each actor whose shown parts changed since the last frame.</summary>
+        /// <summary>
+        /// Dresses the actors whose shown parts changed, for up to MergeBudgetMs and
+        /// MergeVerticesPerFrame, and at least one actor; the rest wait for the next frame.
+        /// </summary>
         internal static void DressWaiting() {
             if (_toDress.Count == 0) return;
             long start = Stopwatch.GetTimestamp();
-            bool built = false;
+            int vertices = 0;
             _dressing.Clear();
             _dressing.AddRange(_toDress);
             foreach (var a in _dressing) {
-                bool mayBuild = !built || (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency < MergeBudgetMs;
-                if (WearShown(a, mayBuild, ref built)) _toDress.Remove(a);
+                vertices += WearShown(a);
+                _toDress.Remove(a);
+                if (vertices >= MergeVerticesPerFrame) break;
+                if ((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency >= MergeBudgetMs) break;
             }
             _dressing.Clear();
         }
 
-        // Draws what `a` shows: merged when it shows two parts or more. False when its mesh is still
-        // to be made and this frame has no time left to make it.
-        static bool WearShown(Actor a, bool mayBuild, ref bool built) {
+        // Draws what `a` shows: merged when it shows two parts or more. The vertices of the merged
+        // mesh it put on, 0 when it put none on.
+        static int WearShown(Actor a) {
             var d = a.outfit;
-            if (a.go == null || d == null || d.parts.Length == 0) return true;
+            if (a.go == null || d == null || d.parts.Length == 0) return 0;
             _shownParts.Clear();
             for (int k = 0; k < d.shown.Length; k++) if (d.shown[k]) _shownParts.Add(k);
             if (_shownParts.Count < 2) {
                 Undress(d);
                 for (int k = 0; k < d.skins.Length; k++) d.skins[k].enabled = d.shown[k];
-                return true;
+                return 0;
             }
             var key = $"{a.model}:{string.Join(",", _shownParts)}";
             if (!_mergedSkins.TryGetValue(key, out var merged)) {
-                if (!mayBuild) return false;
                 merged = MergeSkins(key, d, _shownParts);
                 _mergedSkins.Add(key, merged);
-                built = true;
             }
             merged.users++;
             var old = d.worn;
@@ -205,7 +216,7 @@ namespace OneJS.Models {
             d.host = host;
             d.worn = merged;
             LetGo(old);
-            return true;
+            return merged.mesh.vertexCount;
         }
 
         // Back to drawing its parts apart.
