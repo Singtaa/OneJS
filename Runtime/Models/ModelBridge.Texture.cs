@@ -57,11 +57,11 @@ namespace OneJS.Models {
                     if (slot.worn?.picture == texture) continue;
                     var old = slot.worn;
                     slot.worn = texture == null ? null : Wear(source, texture);
-                    materials ??= r.sharedMaterials;
+                    materials ??= PartMaterials(a, i);
                     materials[k] = slot.worn?.material ?? source;
                     Unwear(source, old);
                 }
-                if (materials != null) r.sharedMaterials = materials;
+                if (materials != null) SetPartMaterials(a, i, materials);
             }
             if (material != null && !found) return $"there is no ModelLit material named {material}";
             a.textureSlots = texture == null && material == null ? null : slots;
@@ -71,7 +71,7 @@ namespace OneJS.Models {
         static TextureSlot[][] ReadTextureSlots(Actor a) {
             var slots = new TextureSlot[a.renderers.Length][];
             for (int i = 0; i < slots.Length; i++) {
-                var materials = a.renderers[i] == null ? Array.Empty<Material>() : a.renderers[i].sharedMaterials;
+                var materials = PartMaterials(a, i);
                 slots[i] = new TextureSlot[materials.Length];
                 for (int k = 0; k < materials.Length; k++) slots[i][k].source = materials[k];
             }

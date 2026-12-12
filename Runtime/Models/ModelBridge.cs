@@ -170,6 +170,9 @@ namespace OneJS.Models {
             public Color flash = Color.black;
             // Source materials and per-slot overrides, made the first time it wears a picture.
             public TextureSlot[][] textureSlots;
+            // Its skinned parts drawn as one renderer (ModelBridge.SkinMerge.cs), read the first
+            // time a part is shown or hidden; null until then.
+            public Outfit outfit;
             // Applied to every clip, including one played after it was set.
             public float speed = 1;
             // Its renderers skinned on the graphics card, null for none, its clips' states, and
@@ -877,6 +880,7 @@ namespace OneJS.Models {
             FreeGpuSkins(a);
             FreeColorRow(a);
             TakeOffTexture(a);
+            ForgetOutfit(a);
             if (a.go != null) Kill(a.go);
         }
 
@@ -1145,6 +1149,7 @@ namespace OneJS.Models {
             _actors.Clear();
             StopClocks();
             StopGpuSkins();
+            StopSkinMerges();
             StopColors();
             StopShine();
             StopOcclusion();
