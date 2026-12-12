@@ -1,5 +1,6 @@
 using System.Collections;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -17,11 +18,11 @@ namespace OneJS.Tests.Models {
     /// carries the upper box 4 units to the side (glTF's +x, which is Unity's -x).
     /// </summary>
     public class GpuSkinPlayModeTests {
-        static string Fixture([CallerFilePath] string here = "") =>
-            Path.Combine(Path.GetDirectoryName(here), "Fixtures~", "reach.glb");
+        static string Fixture(string file, [CallerFilePath] string here = "") =>
+            Path.Combine(Path.GetDirectoryName(here), "Fixtures~", file);
 
-        static IEnumerator Load(System.Action<int> done) {
-            Task<int> task = ModelBridge.Load(Fixture());
+        static IEnumerator Load(System.Action<int> done, string file = "reach.glb") {
+            Task<int> task = ModelBridge.Load(Fixture(file));
             while (!task.IsCompleted) yield return null;
             Assert.That(task.Exception, Is.Null);
             done(task.Result);
@@ -187,6 +188,53 @@ namespace OneJS.Tests.Models {
             before = ModelBridge.PosesWritten;
             yield return Draw(10);
             Assert.That(ModelBridge.PosesWritten - before, Is.GreaterThanOrEqualTo(8), "a playing clip's pose was not written");
+        }
+
+        [UnityTest]
+        public IEnumerator HiddenParts_SkipPaletteWrites_AndCatchUpWhenShown() {
+            RequireGpuSkins();
+            int model = 0;
+            yield return Load(m => model = m, "reach-parts.glb");
+            ModelBridge.BeginScene();
+            Screen(0, 1, -10);
+            int actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
+            var go = ModelBridge.ActorObject(actor);
+            var renderers = go.GetComponentsInChildren<MeshRenderer>(true);
+            Assert.That(ModelBridge.GpuSkinCount, Is.EqualTo(1));
+            Assert.That(renderers.Select(renderer => renderer.name), Is.EqualTo(new[] { "Body", "Hat", "Coat" }));
+            Assert.That(ModelBridge.ShowPart(actor, "Hat", false), Is.True);
+            Assert.That(ModelBridge.ShowPart(actor, "Coat", false), Is.True);
+
+            // Palette joint zero is reserved. Each part takes two joints, and each joint has three
+            // texels. The alpha of the arm's first texel is the horizontal translation.
+            float[] ArmTranslations() {
+                var palette = (Texture2D)Shader.GetGlobalTexture("_OjSkinPalette");
+                Assert.That(palette, Is.Not.Null);
+                return Enumerable.Range(0, renderers.Length)
+                    .Select(part => palette.GetPixel((2 + part * 2) * 3, 0).a)
+                    .ToArray();
+            }
+
+            yield return Draw(3);
+            var standing = ArmTranslations();
+            Assert.That(renderers[0].isVisible, Is.True);
+            Assert.That(ModelBridge.Play(actor, "Reach", false, 0), Is.True);
+            ModelBridge.SetSpeed(actor, 0);
+            var anim = go.GetComponentInChildren<Animation>(true);
+            anim["Reach"].time = 0.5f;
+            anim.Sample();
+            yield return Draw(3);
+            var reaching = ArmTranslations();
+            Assert.That(reaching[0], Is.Not.EqualTo(standing[0]).Within(0.1f), "the visible arm changed pose");
+            Assert.That(reaching.Where((x, part) => Mathf.Abs(x - standing[part]) > 0.1f).Count(), Is.EqualTo(1),
+                "only the shown part's joint matrices should change");
+
+            Assert.That(ModelBridge.ShowPart(actor, "Hat", true), Is.True);
+            yield return Draw(1);
+            var shown = ArmTranslations();
+            Assert.That(renderers[1].enabled, Is.True);
+            Assert.That(shown[1], Is.EqualTo(reaching[0]).Within(0.01f), "the hat takes the current pose even while the clip is paused");
+            Assert.That(shown[2], Is.EqualTo(standing[2]).Within(0.01f));
         }
 
         [UnityTest]

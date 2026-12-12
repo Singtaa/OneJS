@@ -2,7 +2,9 @@
 // two one-second clips. `Reach` carries the arm 4 units to the side, far outside the mesh as it
 // stands, and `Turn` turns it a quarter round. For the tests of a skinned model's fixed bounds
 // and of what an unseen actor's clips do. It also writes reach-body.glb and reach-other.glb, the
-// body without clips and one with a joint renamed, for the test of clips taken from another model. Ours, so it carries no licence. No packages needed:
+// body without clips and one with a joint renamed, for the test of clips taken from another model.
+// reach-parts.glb has three renderers sharing the same rig, for the part visibility tests.
+// No packages needed:
 //     node reach.mjs
 import fs from "node:fs"
 import path from "node:path"
@@ -86,3 +88,11 @@ write("reach.glb", gltf)
 const { animations, ...body } = gltf
 write("reach-body.glb", body)
 write("reach-other.glb", { ...body, nodes: body.nodes.map((n) => n.name === "arm" ? { ...n, name: "limb" } : n) })
+write("reach-parts.glb", {
+    ...gltf,
+    scenes: [{ nodes: [0, 2, 3, 4] }],
+    nodes: [
+        ...gltf.nodes.slice(0, 2),
+        ...["Body", "Hat", "Coat"].map((name) => ({ name, mesh: 0, skin: 0 })),
+    ],
+})

@@ -25,6 +25,7 @@ namespace OneJS.Models {
             // Its own renderers, as it was spawned: what is attached to it has parts of its own.
             foreach (var r in a.renderers) {
                 if (r == null || r.gameObject.name != part) continue;
+                if (show && a.gpuSkins != null && !r.enabled) RefreshGpuSkin(a, r);
                 r.enabled = show;
                 found = true;
             }

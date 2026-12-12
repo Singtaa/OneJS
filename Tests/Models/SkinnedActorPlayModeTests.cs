@@ -1,5 +1,6 @@
 using System.Collections;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -24,11 +25,11 @@ namespace OneJS.Tests.Models {
         public void StillOnTheCpu() => ModelBridge.GpuSkinning = false;
 
 
-        static string Fixture([CallerFilePath] string here = "") =>
-            Path.Combine(Path.GetDirectoryName(here), "Fixtures~", "reach.glb");
+        static string Fixture(string file, [CallerFilePath] string here = "") =>
+            Path.Combine(Path.GetDirectoryName(here), "Fixtures~", file);
 
-        static IEnumerator Load(System.Action<int> done) {
-            Task<int> task = ModelBridge.Load(Fixture());
+        static IEnumerator Load(System.Action<int> done, string file = "reach.glb") {
+            Task<int> task = ModelBridge.Load(Fixture(file));
             while (!task.IsCompleted) yield return null;
             Assert.That(task.Exception, Is.Null);
             done(task.Result);
@@ -69,6 +70,26 @@ namespace OneJS.Tests.Models {
                 yield return null;
                 ModelBridge.SceneCamera.Render();
             } while (Time.time < until);
+        }
+
+        [UnityTest]
+        public IEnumerator HiddenParts_DisableOnlyTheirSkinnedRenderers() {
+            int model = 0;
+            yield return Load(m => model = m, "reach-parts.glb");
+            int actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
+            var skins = ModelBridge.ActorObject(actor).GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            Assert.That(skins.Select(skin => skin.name), Is.EqualTo(new[] { "Body", "Hat", "Coat" }));
+            Assert.That(skins.Count(skin => skin.enabled), Is.EqualTo(3));
+            Assert.That(skins.All(skin => !skin.updateWhenOffscreen), Is.True);
+
+            Assert.That(ModelBridge.ShowPart(actor, "Hat", false), Is.True);
+            Assert.That(ModelBridge.ShowPart(actor, "Coat", false), Is.True);
+            Assert.That(skins.Where(skin => skin.enabled).Select(skin => skin.name), Is.EqualTo(new[] { "Body" }));
+            Assert.That(skins.All(skin => skin.gameObject.activeInHierarchy), Is.True);
+            Assert.That(skins.All(skin => skin.bones[1] == skins[0].bones[1] && skin.bones[1].gameObject.activeInHierarchy), Is.True);
+
+            Assert.That(ModelBridge.ShowPart(actor, "Hat", true), Is.True);
+            Assert.That(skins.Where(skin => skin.enabled).Select(skin => skin.name), Is.EqualTo(new[] { "Body", "Hat" }));
         }
 
         [UnityTest]

@@ -329,24 +329,37 @@ namespace OneJS.Models {
             return moved;
         }
 
-        // Each joint of each skin as a 3x4 matrix from its renderer's space to the same space
-        // posed: the renderer's inverse, the joint, and the joint's bind pose. A hidden part's
-        // too, so it is posed when it is shown again.
+        // A newly shown part needs the current pose even if the clip is paused.
+        static void RefreshGpuSkin(Actor a, Renderer renderer) {
+            foreach (var skin in a.gpuSkins) {
+                if (skin.renderer != renderer) continue;
+                WriteSkinPose(skin);
+                return;
+            }
+        }
+
         static void WritePose(Actor a) {
+            bool wrote = false;
             foreach (var s in a.gpuSkins) {
-                if (s.renderer == null) continue;
-                var toSpace = s.space.worldToLocalMatrix;
-                int t = s.baseJoint * 3;
-                for (int j = 0; j < s.bones.Length; j++, t += 3) {
-                    var bone = s.bones[j];
-                    var m = bone != null ? toSpace * bone.localToWorldMatrix * s.bindposes[j] : Matrix4x4.identity;
-                    _palette[t] = new Vector4(m.m00, m.m01, m.m02, m.m03);
-                    _palette[t + 1] = new Vector4(m.m10, m.m11, m.m12, m.m13);
-                    _palette[t + 2] = new Vector4(m.m20, m.m21, m.m22, m.m23);
-                }
+                if (s.renderer == null || !s.renderer.enabled) continue;
+                WriteSkinPose(s);
+                wrote = true;
+            }
+            if (wrote) PosesWritten++;
+        }
+
+        // Each joint as a 3x4 matrix in the renderer's space: its inverse, the joint and the bind pose.
+        static void WriteSkinPose(GpuSkin skin) {
+            var toSpace = skin.space.worldToLocalMatrix;
+            int t = skin.baseJoint * 3;
+            for (int j = 0; j < skin.bones.Length; j++, t += 3) {
+                var bone = skin.bones[j];
+                var m = bone != null ? toSpace * bone.localToWorldMatrix * skin.bindposes[j] : Matrix4x4.identity;
+                _palette[t] = new Vector4(m.m00, m.m01, m.m02, m.m03);
+                _palette[t + 1] = new Vector4(m.m10, m.m11, m.m12, m.m13);
+                _palette[t + 2] = new Vector4(m.m20, m.m21, m.m22, m.m23);
             }
             _paletteChanged = true;
-            PosesWritten++;
         }
     }
 }
