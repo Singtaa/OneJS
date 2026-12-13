@@ -104,8 +104,9 @@ CBUFFER_START(UnityPerMaterial)
         // never reads _FrameNext.
         float4 _Flipbook;
         // A model's shine (ModelBridge.Shine.cs): add's strength in x, multiply's in y, 0 and 0
-        // everywhere else, which reads neither picture. Last, so no earlier layout moves.
+        // everywhere else, which reads neither picture.
         float4 _Shine;
+        half4 _AmbientTint;
     #endif
 CBUFFER_END
 

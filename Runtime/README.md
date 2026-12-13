@@ -75,6 +75,7 @@ For WebGL details, see `../Plugins/WebGL/README.md`; for the native libraries, `
 | `Models/ModelBridge.GpuSkin.cs` | Skinning on the graphics card. ModelLit's `_OJ_SKIN` variant reads a joint palette for enabled parts. The bridge writes their joints when a seen actor's pose changes and refreshes a part's joints when it is shown. |
 | `Models/ModelBridge.Look.cs` | How a mesh model draws besides its colours: cut out by its alpha, both sides, unlit, blended (added or premultiplied), and swayed by the scene's wind |
 | `Models/ModelBridge.ActorLight.cs` | An actor's own light, an ambient and one directional light held as its SH, in place of the scene's ambient, probes and baked light |
+| `Models/Resources/OneJS/ModelLit.shader` | Actor materials, with a pack-authored `_AmbientTint` color that multiplies the diffuse probe light. Its default is white. Direct lights, specular reflection, emission and baked lightmaps use their original colors. |
 | `Models/ModelBridge.Ground.cs` | Pictures on a mesh model: one texture tiled on ModelLit, or up to four painted by weights a vertex on GroundLit, from the bridge's own repeating, mip-mapped copies |
 | `Models/ModelBridge.SunShadows.cs` | The sun's shadow distance, cascades, softness and resolution, from a cart |
 | `Models/URP/UrpSunShadows.cs` | The sun's shadow settings on URP's asset and light, kept and put back with the scene (its own assembly, `OneJS.Runtime.Models.URP`, compiled only where URP is installed) |

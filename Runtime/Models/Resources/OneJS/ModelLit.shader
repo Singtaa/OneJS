@@ -25,6 +25,7 @@ Shader "OneJS/ModelLit" {
         _NormalScale ("Normal Scale", Float) = 1
         _OcclusionMap ("Occlusion (R)", 2D) = "white" {}
         _OcclusionStrength ("Occlusion Strength", Range(0, 1)) = 1
+        [HDR] _AmbientTint ("Ambient Tint", Color) = (1, 1, 1, 1)
         _EmissionMap ("Emission Map", 2D) = "white" {}
         [HDR] _EmissionColor ("Emission", Color) = (0, 0, 0, 1)
         _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
@@ -209,7 +210,7 @@ Shader "OneJS/ModelLit" {
         Cull [_Cull]
 
         CGPROGRAM
-        #pragma surface Surf Standard fullforwardshadows addshadow keepalpha vertex:Vert finalcolor:Fogged nofog
+        #pragma surface Surf ModelLit fullforwardshadows addshadow keepalpha vertex:Vert finalcolor:Fogged nofog
         #pragma target 3.0
         #pragma require 2darray
         #pragma multi_compile_local _ _VERTEX_COLOR

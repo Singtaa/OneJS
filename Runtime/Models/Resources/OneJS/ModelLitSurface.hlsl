@@ -33,6 +33,26 @@ sampler2D _BaseMap;
     sampler2D _NormalMap;
     sampler2D _OcclusionMap;
     sampler2D _EmissionMap;
+    half4 _AmbientTint;
+
+    // Keep Unity's Standard BRDF and tint the diffuse probe contribution only.
+    #include "UnityPBSLighting.cginc"
+
+    half4 LightingModelLit(SurfaceOutputStandard s, float3 viewDir, UnityGI gi) {
+        return LightingStandard(s, viewDir, gi);
+    }
+
+    half4 LightingModelLit_Deferred(SurfaceOutputStandard s, float3 viewDir, UnityGI gi,
+        out half4 gBuffer0, out half4 gBuffer1, out half4 gBuffer2) {
+        return LightingStandard_Deferred(s, viewDir, gi, gBuffer0, gBuffer1, gBuffer2);
+    }
+
+    void LightingModelLit_GI(SurfaceOutputStandard s, UnityGIInput data, inout UnityGI gi) {
+        LightingStandard_GI(s, data, gi);
+        #if !defined(LIGHTMAP_ON) && !defined(DYNAMICLIGHTMAP_ON)
+            gi.indirect.diffuse *= _AmbientTint.rgb;
+        #endif
+    }
 #endif
 half4 _BaseColor;
 half _Metallic;
