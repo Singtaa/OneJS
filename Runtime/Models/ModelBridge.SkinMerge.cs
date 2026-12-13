@@ -18,7 +18,9 @@ namespace OneJS.Models {
     // against 13.1 for one baked mesh a villager). So once an actor's parts are shown or hidden,
     // the parts it shows that can be drawn together are merged: one mesh of their vertices, with a
     // submesh and a material a part in the parts' order and a joint for each joint and bind pose
-    // they share, worn by the renderer of the first of them. The others are switched off. The mesh
+    // they share, worn by the renderer of the first of them. The others are hidden with
+    // forceRenderingOff, which a clip cannot write, so a renderer's enabled stays whatever
+    // ShowPart, a clip or a cart last made it and the merge never changes it. The mesh
     // is kept by its model and the parts shown, so every actor showing the same parts draws the
     // same mesh, and it goes with the last of them.
     //
@@ -51,12 +53,14 @@ namespace OneJS.Models {
     // A part can be shown or hidden by more than ShowPart: a clip can write its object's active
     // state or its renderer's enabled one, and which properties a clip writes cannot be read in a
     // player. So the same step looks at every merged actor's parts each frame first. A part whose
-    // object, or one above it in the actor, is no longer active, or whose renderer is enabled when
-    // the merge left it off or off when it drew the merge, leaves the merge for good and keeps its
-    // own renderer as it was left, and the actor draws apart that frame and is dressed again
-    // without it. Legacy Animation writes in PreLateUpdate.LegacyAnimationUpdate and a cart's
-    // frame runs in Update and LateUpdate, all before this step in PostLateUpdate, so what any of
-    // them changes is seen before the frame is skinned and drawn.
+    // object, or one above it in the actor, is no longer active, or whose renderer was switched
+    // otherwise than ShowPart left it, leaves the merge for good and keeps its own renderer as it
+    // was left, and the actor draws apart that frame and is dressed again without it. Drawing
+    // apart undoes only what the merge did (the host's mesh, the others' forceRenderingOff),
+    // never a flag someone else set. Legacy Animation writes in
+    // PreLateUpdate.LegacyAnimationUpdate and a cart's frame runs in Update and LateUpdate, all
+    // before this step in PostLateUpdate, so what any of them changes is seen before the frame is
+    // skinned and drawn.
     public static partial class ModelBridge {
         const double MergeBudgetMs = 2;
         internal static int MergeVerticesPerFrame = 60000;
@@ -197,12 +201,15 @@ namespace OneJS.Models {
             var d = OutfitOf(a);
             int k = Array.IndexOf(d.parts, renderer);
             if (k < 0 || d.own[k]) return false;
-            if (d.shown[k] == show) return true;
+            if (d.shown[k] == show) {
+                d.skins[k].enabled = show;
+                return true;
+            }
             d.shown[k] = show;
             // Apart until it is dressed again, so the part shows or hides at once, as one that
             // cannot be merged does.
             if (d.host >= 0) DrawApart(a);
-            else d.skins[k].enabled = show;
+            d.skins[k].enabled = show;
             if (_toDress.Add(a) && _toDress.Count == 1) JoinPlayerLoop(true);
             return true;
         }
@@ -270,19 +277,11 @@ namespace OneJS.Models {
             _changed.Clear();
         }
 
-        // Whether something other than ShowPart showed or hid part `k` since OneJS last did: its
+        // Whether something other than ShowPart showed or hid part `k` since ShowPart last did: its
         // object or one above it in the actor switched off (`active` false), or its renderer
-        // switched otherwise than OneJS left it. If so the part leaves the merge for good, its
-        // renderer left as it was, or, under an object switched off, as ShowPart last left it, for
-        // when the object comes back.
+        // switched otherwise than ShowPart left it. If so the part leaves the merge for good.
         static bool Disowned(Outfit d, int k, bool active) {
-            var skin = d.skins[k];
-            if (!active) {
-                d.own[k] = true;
-                skin.enabled = d.shown[k];
-                return true;
-            }
-            if (skin.enabled == (d.host >= 0 ? k == d.host : d.shown[k])) return false;
+            if (active && d.skins[k].enabled == d.shown[k]) return false;
             d.own[k] = true;
             return true;
         }
@@ -327,7 +326,10 @@ namespace OneJS.Models {
             merged.users++;
             var old = d.worn;
             int host = _shownParts[0];
-            if (d.host >= 0 && d.host != host) WearOwn(d, d.host);
+            if (d.host >= 0) {
+                foreach (var k in d.wornParts) d.skins[k].forceRenderingOff = false;
+                if (d.host != host) WearOwn(d, d.host);
+            }
             var skin = d.skins[host];
             var bones = new Transform[merged.jointPart.Length];
             for (int j = 0; j < bones.Length; j++) bones[j] = d.bones[_shownParts[merged.jointPart[j]]][merged.jointIndex[j]];
@@ -338,7 +340,7 @@ namespace OneJS.Models {
             var bounds = d.bounds[host];
             foreach (var k in parts) bounds.Encapsulate(d.bounds[k]);
             skin.localBounds = bounds;
-            for (int k = 0; k < d.skins.Length; k++) if (!d.own[k]) d.skins[k].enabled = k == host;
+            foreach (var k in parts) d.skins[k].forceRenderingOff = k != host;
             d.host = host;
             d.worn = merged;
             d.wornParts = parts;
@@ -347,16 +349,18 @@ namespace OneJS.Models {
             return merged.mesh.vertexCount;
         }
 
-        // Back to drawing the parts it shows apart.
+        // Back to drawing the parts it shows apart, by undoing what the merge did and nothing else.
         static void DrawApart(Actor a) {
             var d = a.outfit;
             _wearing.Remove(a);
-            if (d.host >= 0) WearOwn(d, d.host);
+            if (d.host >= 0) {
+                WearOwn(d, d.host);
+                foreach (var k in d.wornParts) d.skins[k].forceRenderingOff = false;
+            }
             d.host = -1;
             LetGo(d.worn);
             d.worn = null;
             d.wornParts = null;
-            for (int k = 0; k < d.skins.Length; k++) if (!d.own[k]) d.skins[k].enabled = d.shown[k];
         }
 
         static void WearOwn(Outfit d, int k) {

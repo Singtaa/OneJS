@@ -34,6 +34,18 @@ namespace OneJS.Tests.Models {
         RenderTexture _screen;
         Texture2D _red;
         Material _glass;
+        AtLateUpdate _late;
+
+        // Runs `act` once, in the next LateUpdate.
+        sealed class AtLateUpdate : MonoBehaviour {
+            public System.Action act;
+
+            void LateUpdate() {
+                var now = act;
+                act = null;
+                now?.Invoke();
+            }
+        }
 
         [TearDown]
         public void Clean() {
@@ -46,6 +58,8 @@ namespace OneJS.Tests.Models {
             _screen = null;
             _red = null;
             _glass = null;
+            if (_late != null) Object.Destroy(_late.gameObject);
+            _late = null;
         }
 
         static string Fixture(string file, [CallerFilePath] string here = "") =>
@@ -484,19 +498,62 @@ namespace OneJS.Tests.Models {
                     hat.SetParent(brim, true);
                 });
 
+        // Plays on `actor`, over the clip it holds, a legacy clip holding `property` of `part`'s renderer at `value`.
+        static void Clip(int actor, string part, string property, float value) {
+            var anim = ModelBridge.ActorObject(actor).GetComponentInChildren<Animation>(true);
+            var t = Part(actor, part).transform;
+            var path = t.name;
+            for (t = t.parent; t != anim.transform; t = t.parent) path = $"{t.name}/{path}";
+            var clip = new AnimationClip { legacy = true, wrapMode = WrapMode.ClampForever };
+            clip.SetCurve(path, typeof(SkinnedMeshRenderer), property, AnimationCurve.Constant(0, 1, value));
+            anim.AddClip(clip, property);
+            anim[property].layer = 1;
+            anim.Play(property, PlayMode.StopSameLayer);
+        }
+
         [UnityTest]
         public IEnumerator AClipSwitchingOffTheRendererDrawingTheMerge_LeavesTheOthersDrawn() =>
-            Watched(a => {
-                var anim = ModelBridge.ActorObject(a).GetComponentInChildren<Animation>(true);
-                var body = Part(a, "Body").transform;
-                var path = body.name;
-                for (var t = body.parent; t != anim.transform; t = t.parent) path = $"{t.name}/{path}";
-                var clip = new AnimationClip { legacy = true, wrapMode = WrapMode.ClampForever };
-                clip.SetCurve(path, typeof(SkinnedMeshRenderer), "m_Enabled", AnimationCurve.Constant(0, 1, 0));
-                anim.AddClip(clip, "Off");
-                anim["Off"].layer = 1;
-                anim.Play("Off", PlayMode.StopSameLayer);
-            });
+            Watched(a => Clip(a, "Body", "m_Enabled", 0));
+
+        [UnityTest]
+        public IEnumerator AClipSwitchingOffAMergedPartsRenderer_HidesIt() =>
+            Watched(a => Clip(a, "Hat", "m_Enabled", 0));
+
+        // A clip switches Body's renderer off, and later in the same frame another part is shown.
+        [UnityTest]
+        public IEnumerator AClipsChange_ThenAPartShown_InOneFrame_KeepsTheClipsChange() {
+            _late = new GameObject("late").AddComponent<AtLateUpdate>();
+            SquareScreen();
+            int merged = 0, apart = 0;
+            yield return Pair((a, b) => (merged, apart) = (a, b));
+            SeenAlike("merged");
+            Clip(merged, "Body", "m_Enabled", 0);
+            Clip(apart, "Body", "m_Enabled", 0);
+            _late.act = () => {
+                ModelBridge.ShowPart(merged, "Coat", true);
+                Part(apart, "Coat").enabled = true;
+            };
+            yield return null;
+            Assert.That(_late.act, Is.Null, "Coat was shown in LateUpdate");
+            SeenAlike("the next frame");
+            Assert.That(DrawnMaterials(merged), Is.EqualTo(DrawnMaterials(apart)), "it draws the materials it would apart");
+        }
+
+        // So the merge hides the parts it draws through another's renderer with forceRenderingOff,
+        // and a renderer's enabled stays whatever ShowPart, a clip or a cart last made it.
+        [UnityTest]
+        public IEnumerator AClipWritesARenderersEnabled_ButNotItsForceRenderingOff() {
+            int model = 0;
+            yield return Load(m => model = m);
+            Screen();
+            int a = ModelBridge.Spawn(model, -1, 0, 0, 0, 1, false, false);
+            int b = ModelBridge.Spawn(model, 1, 0, 0, 0, 1, false, false);
+            Clip(a, "Hat", "m_Enabled", 0);
+            Clip(b, "Hat", "m_ForceRenderingOff", 1);
+            yield return Draw();
+            Assert.That(Part(a, "Hat").enabled, Is.False, "a clip writes a renderer's enabled");
+            Assert.That(Part(b, "Hat").forceRenderingOff, Is.False, "and cannot write its forceRenderingOff");
+        }
 
         [UnityTest]
         public IEnumerator PartsOnOtherLayers_KeepRenderersOfTheirOwn_ForEitherCamera() {
