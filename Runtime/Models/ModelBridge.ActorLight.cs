@@ -11,6 +11,13 @@ namespace OneJS.Models {
     /// still fall on it as on anything else, so a scene lit this way usually has no sun.
     /// </summary>
     public static partial class ModelBridge {
+        /// <summary>Uses the directional probe curve for the scene sun's diffuse light on this actor in URP.</summary>
+        public static void SetActorSunWrap(int actor, bool on) {
+            if (!_actors.TryGetValue(actor, out var a) || a.sunWrap == on) return;
+            a.sunWrap = on;
+            Apply(a);
+        }
+
         /// <summary>
         /// Lights an actor by an ambient colour (`ar, ag, ab`, sRGB) from every side and a directional
         /// light of colour `dr, dg, db` (sRGB) times `intensity`, shining along `dx, dy, dz`. A surface

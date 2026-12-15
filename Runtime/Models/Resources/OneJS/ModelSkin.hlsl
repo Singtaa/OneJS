@@ -27,7 +27,8 @@
     // there. A file's weights sum to one.
     void ModelSkinned(float4 weights, uint4 joints, inout float3 positionOS, inout float3 normalOS, inout float3 tangentOS) {
         if (weights.x + weights.y + weights.z + weights.w > 1.5) weights.w = 0;
-        uint base = unity_RendererUserValue >> MODEL_SKIN_BASE_SHIFT;
+        // Bit 31 belongs to the actor's sun wrap, including in the shadow and depth passes.
+        uint base = (unity_RendererUserValue & 0x7FFFFFFFu) >> MODEL_SKIN_BASE_SHIFT;
         float3x4 m = ModelJoint(base + joints.x) * weights.x
             + ModelJoint(base + joints.y) * weights.y
             + ModelJoint(base + joints.z) * weights.z

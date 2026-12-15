@@ -46,7 +46,7 @@ namespace OneJS.Tests.Models {
         }
 
         // A unit ball with its own normals, a little glossy, so every way a normal faces is in the picture.
-        static int Ball() {
+        static int Ball(bool neutral = false) {
             const int rings = 32, segments = 64;
             var positions = new List<Vector3>();
             var indices = new List<uint>();
@@ -63,10 +63,11 @@ namespace OneJS.Tests.Models {
                     indices.AddRange(new[] { a, a + 1, b, a + 1, b + 1, b });
                 }
             }
-            int model = ModelBridge.CreateMesh(true, false, false, 0.6f, 0.7f, 0.4f, 1);
+            var color = neutral ? Color.white : new Color(0.6f, 0.7f, 0.4f);
+            int model = ModelBridge.CreateMesh(true, false, false, color.r, color.g, color.b, 1);
             var p = positions.ToArray();
             Assert.That(ModelBridge.SetMesh(model, p, indices.ToArray(), p, null, null), Is.Empty);
-            Assert.That(ModelBridge.SetMeshSurface(model, 0.4f, 0.2f), Is.Empty);
+            if (!neutral) Assert.That(ModelBridge.SetMeshSurface(model, 0.4f, 0.2f), Is.Empty);
             return model;
         }
 
@@ -77,10 +78,18 @@ namespace OneJS.Tests.Models {
         static void Sun(float x, float y, float z) => ModelBridge.SetSun(true, x, y, z, 1, 1, 1, 1, false);
 
         static Texture2D Render(int model) {
+            int actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
+            try {
+                return Capture();
+            } finally {
+                ModelBridge.Destroy(actor);
+            }
+        }
+
+        static Texture2D Capture() {
             var camera = ModelBridge.SceneCamera;
             var target = new RenderTexture(Size, Size, 24, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
             var read = new Texture2D(Size, Size, TextureFormat.RGBAHalf, false, true);
-            int actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
             try {
                 camera.targetTexture = target;
                 camera.Render();
@@ -90,7 +99,6 @@ namespace OneJS.Tests.Models {
                 RenderTexture.active = was;
                 return read;
             } finally {
-                ModelBridge.Destroy(actor);
                 camera.targetTexture = null;
                 Object.DestroyImmediate(target);
             }
@@ -110,6 +118,43 @@ namespace OneJS.Tests.Models {
         static float Brightness(int model) {
             var c = Middle(model);
             return c.r + c.g + c.b;
+        }
+
+        // The ball's centre normal points up. Rotate a red sun to sample both hemispheres.
+        // Subtract the two renders so the unchanged specular and indirect terms cancel.
+        [TestCase(-1f, 0.55f, 0.5f)]
+        [TestCase(-0.5f, 0.55f, 0.5f)]
+        [TestCase(0f, 0.55f, 0.5f)]
+        [TestCase(0.5f, 0.55f, 0.5f)]
+        [TestCase(1f, 0.55f, 0.5f)]
+        [TestCase(-0.5f, 0.55f, 0.1f)] // Below zero with little ambient.
+        [TestCase(1f, 2.5f, 0.5f)] // Above one in bright sun.
+        public void ActorSunWrap_ReplacesOnlyTheSunsDiffuse(float u, float intensity, float fill) {
+            ModelBridge.SetSun(true, Mathf.Sqrt(1 - u * u), -u, 0, 1, 0, 0, intensity, false);
+            int actor = ModelBridge.Spawn(Ball(neutral: true), 0, 0, 0, 0, 1, false, true);
+            Assert.That(ModelBridge.SetActorLight(actor, fill, fill, fill, 0, 0, 0, 0, 0, -1, 0), Is.Empty);
+            var plain = Capture();
+            ModelBridge.SetActorSunWrap(actor, true);
+            var wrapped = Capture();
+            ModelBridge.SetActorSunWrap(actor, false);
+            var restored = Capture();
+            try {
+                Color before = plain.GetPixel(Size / 2, Size / 2);
+                Color after = wrapped.GetPixel(Size / 2, Size / 2);
+                TestContext.Out.WriteLine($"u={u} intensity={intensity} fill={fill} linear red {before.r:F5} to {after.r:F5}");
+                float curve = (3 + 16 * u + 15 * u * u) / 34;
+                // URP's white non-metal reflects 4% as specular, leaving 96% for diffuse.
+                float ambient = Mathf.GammaToLinearSpace(fill);
+                float delta = 0.96f * (Mathf.Clamp01(ambient + intensity * curve) - ambient - intensity * Mathf.Max(0, u));
+                Assert.That(after.r - before.r, Is.EqualTo(delta).Within(0.003f), $"signed diffuse at {u}");
+                Assert.That(after.g, Is.EqualTo(before.g));
+                Assert.That(after.b, Is.EqualTo(before.b));
+                Assert.That(restored.GetRawTextureData(), Is.EqualTo(plain.GetRawTextureData()));
+            } finally {
+                Object.DestroyImmediate(plain);
+                Object.DestroyImmediate(wrapped);
+                Object.DestroyImmediate(restored);
+            }
         }
 
         [Test]

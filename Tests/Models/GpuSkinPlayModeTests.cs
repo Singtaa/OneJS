@@ -117,6 +117,10 @@ namespace OneJS.Tests.Models {
             Assert.That(go.GetComponentInChildren<MeshRenderer>(true).sharedMaterial.IsKeywordEnabled("_OJ_SKIN"), Is.True);
             Assert.That(ModelBridge.GpuSkinCount, Is.EqualTo(1));
             var onGpu = Covered();
+            // Sun wrap shares the renderer's user value with the palette address.
+            ModelBridge.SetActorSunWrap(gpu, true);
+            yield return Draw(2);
+            Assert.That(Covered(), Is.EqualTo(onGpu), "sun wrap moved the posed skin");
             ModelBridge.Destroy(gpu);
             Assert.That(ModelBridge.GpuSkinCount, Is.EqualTo(0));
 

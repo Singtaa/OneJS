@@ -33,8 +33,22 @@ half3 ModelLeafLight(InputData d, SurfaceData s, float3 leaf, half3 tint) {
     Light sun = GetMainLight(d, d.shadowMask, ao);
     half3 light = sun.color * (sun.distanceAttenuation * sun.shadowAttenuation);
     half nl = dot(d.normalWS, sun.direction);
-    half wrapped = saturate((nl + leaf.x) / (1.0 + leaf.x));
-    half3 added = brdf.diffuse * light * (wrapped - saturate(nl));
+    half3 added;
+    if (MODEL_ACTOR_SUN_WRAP) {
+        // With no sun reaching this pixel, keep even HDR ambient untouched.
+        if (!any(light)) return 0;
+        // ActorLightProbe's signed curve replaces both the usual cosine and any mesh wrap.
+        // Clamp after adding the ambient so a negative lobe can dim it. Subtract the diffuse
+        // already in UniversalFragmentPBR, leaving the highlights and other lights intact.
+        half curve = (3.0 + nl * (16.0 + 15.0 * nl)) / 34.0;
+        half3 ambient = d.bakedGI * ao.indirectAmbientOcclusion;
+        half3 diffuse = saturate(ambient + light * curve);
+        added = brdf.diffuse * (diffuse - ambient - light * saturate(nl));
+    } else {
+        half wrapped = saturate((nl + leaf.x) / (1.0 + leaf.x));
+        added = brdf.diffuse * light * (wrapped - saturate(nl));
+    }
+    if (leaf.y == 0) return added;
     half3 bent = normalize(sun.direction + d.normalWS * MODEL_LEAF_THROUGH_BEND);
     half through = pow(saturate(dot(d.viewDirectionWS, -bent)), leaf.z);
     return added + s.albedo * tint * light * (through * leaf.y);

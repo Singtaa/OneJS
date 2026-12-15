@@ -317,9 +317,8 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
     // Every pixel of a frame takes the same way: off, color is what UniversalFragmentPBR gave.
     #ifndef MODEL_SPLAT
         if (_OjSkyReflect.x > 0.5) color.rgb += SkyReflection(d, s);
-        // A material value, so every pixel of a draw takes the same way: a mesh that asks for
-        // neither adds nothing to what UniversalFragmentPBR gave.
-        if (_LeafLight.x > 0 || _LeafLight.y > 0) color.rgb += ModelLeafLight(d, s, _LeafLight.xyz, _LeafTint.rgb);
+        if (MODEL_ACTOR_SUN_WRAP || _LeafLight.x > 0 || _LeafLight.y > 0)
+            color.rgb += ModelLeafLight(d, s, _LeafLight.xyz, _LeafTint.rgb);
         // A material value, so every pixel of a draw takes the same way, and a model without
         // shine reads neither picture. Its picture's alpha says where on an opaque surface,
         // whose alpha is otherwise unused; a cut-out or see-through one's alpha is its cover,

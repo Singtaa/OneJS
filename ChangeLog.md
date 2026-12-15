@@ -11,6 +11,7 @@
 - A Package Manager install no longer warns about `Unity/Proc/MeshGenerator.cs` on every compile
 - OneJS's model tests compile on Unity 6000.3 again
 - A triplanar ground layer no longer streaks down steep faces or doubles round columns
+- Actors can wrap the scene sun's diffuse light in URP
 
 # [2026-11-17] v3.9.19
 

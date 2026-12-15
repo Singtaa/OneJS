@@ -144,8 +144,10 @@ CBUFFER_END
 // A scattered copy's is its scatter's (_ScatterShadowless, ModelRange.hlsl), whichever variant draws it.
 #ifdef MODEL_SCATTERED
     #define MODEL_ACTOR_SHADOWLESS ((uint)_ScatterShadowless)
+    #define MODEL_ACTOR_SUN_WRAP false
 #else
     #define MODEL_ACTOR_SHADOWLESS ((unity_RendererUserValue & 1u) | (uint)_ScatterShadowless)
+    #define MODEL_ACTOR_SUN_WRAP ((unity_RendererUserValue & 0x80000000u) != 0u)
 #endif
 
 // An actor's own colours (ModelBridge.Colors.cs): its row of _OjActorColors is its renderer's user

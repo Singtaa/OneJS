@@ -41,6 +41,8 @@ namespace OneJS.Models {
         static readonly int ActorDissolveId = Shader.PropertyToID("_ActorDissolve");
         // Bit 0 of a renderer's user value (Renderer.SetShaderUserValue): it keeps no shadow on itself.
         const uint ShadowlessBit = 1u;
+        // The sign bit is free above the colour row (1..13) and the skin palette (14..30).
+        const uint SunWrapBit = 1u << 31;
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         static readonly int MetallicId = Shader.PropertyToID("_Metallic");
         static readonly int ColorMaskId = Shader.PropertyToID("_ColorMask");
@@ -159,6 +161,7 @@ namespace OneJS.Models {
             public MaterialPropertyBlock block;
             public float dissolve;
             public bool receive = true;
+            public bool sunWrap;
             // The actor whose joint it is attached to (ModelBridge.Attach.cs), 0 for none, and the actors attached to it.
             public int attachedTo;
             public List<int> attached;
@@ -1223,7 +1226,8 @@ namespace OneJS.Models {
             bool probed = !a.lit && !mapped && a.probed;
             // The built-in pipeline adds the ambient probe itself, so a lightmapped actor's is zero there.
             bool customSH = a.lit || probed || (mapped && BuiltInPipeline);
-            foreach (var r in a.renderers) SetUserValue(r, (a.receive ? 0u : ShadowlessBit) | ((uint)a.colorRow << 1) | SkinBaseBits(a, r));
+            uint flags = (a.receive ? 0u : ShadowlessBit) | (a.sunWrap ? SunWrapBit : 0u) | ((uint)a.colorRow << 1);
+            foreach (var r in a.renderers) SetUserValue(r, flags | SkinBaseBits(a, r));
             if (a.dissolve <= 0 && !mapped && !customSH) {
                 foreach (var r in a.renderers) {
                     r.SetPropertyBlock(null);
