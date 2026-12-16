@@ -37,6 +37,16 @@ namespace OneJS {
         /// </summary>
         public static bool UpdatesClasses => true;
 
+        /// <summary>
+        /// This runtime reads transforms as plain data, so onejs-elements sends
+        /// them that way instead of building each C# struct with three or four
+        /// crossings: <c>scale</c> as a number or <c>{ x, y }</c>, <c>rotate</c>
+        /// as degrees, <c>translate</c> and <c>transformOrigin</c> as a pair of
+        /// lengths (<c>[{ value, unit }, { value, unit }]</c>). It checks this
+        /// first: an older runtime gets the structs.
+        /// </summary>
+        public static bool TakesPlainTransforms => true;
+
         public static void ApplyStyles(VisualElement element, object stylesObj) {
             if (element == null || stylesObj == null) return;
             if (stylesObj is not Dictionary<string, object> styles) return;
@@ -253,18 +263,105 @@ namespace OneJS {
                 case "fontFamily":
                 case "unityFontDefinition": style.unityFontDefinition = AsFont(key, value); return true;
 
+                // Transforms in the plain shapes TakesPlainTransforms names. Any other
+                // shape (a struct an older onejs-elements built) takes the reflection path.
+                case "scale":
+                    if (value == null) { style.scale = StyleKeyword.Null; return true; }
+                    if (!TryPlainScale(value, out var scale)) return false;
+                    style.scale = scale;
+                    return true;
+                case "rotate":
+                    if (value == null) { style.rotate = StyleKeyword.Null; return true; }
+                    if (!TryNumber(value, out var degrees)) return false;
+                    style.rotate = new Rotate(new Angle(degrees, AngleUnit.Degree));
+                    return true;
+                case "translate":
+                    if (value == null) { style.translate = StyleKeyword.Null; return true; }
+                    if (!TryLengthPair(value, out var tx, out var ty)) return false;
+                    style.translate = new Translate(tx, ty);
+                    return true;
+                case "transformOrigin":
+                    if (value == null) { style.transformOrigin = StyleKeyword.Null; return true; }
+                    if (!TryLengthPair(value, out var ox, out var oy)) return false;
+                    style.transformOrigin = new TransformOrigin(ox, oy);
+                    return true;
+
                 default: return false;
             }
         }
 
         // null is a key React removed from the style: StyleKeyword.Null clears the
-        // inline value, so the sheet's shows again
-        static StyleLength AsLength(object v) =>
-            v == null ? StyleKeyword.Null : (StyleLength)QuickJSNative.ConvertToTargetType(v, typeof(StyleLength));
-        static StyleFloat AsFloat(object v) =>
-            v == null ? StyleKeyword.Null : (StyleFloat)QuickJSNative.ConvertToTargetType(v, typeof(StyleFloat));
-        static StyleColor AsColor(object v) =>
-            v == null ? StyleKeyword.Null : (StyleColor)QuickJSNative.ConvertToTargetType(v, typeof(StyleColor));
+        // inline value, so the sheet's shows again. The plain shapes onejs-elements
+        // sends are read directly: ConvertToTargetType would find each one's
+        // implicit operator by reflection and Invoke it, an object[] and a box
+        // per value, which for an animated style is per frame.
+        static StyleLength AsLength(object v) {
+            if (v == null) return StyleKeyword.Null;
+            if (v is Dictionary<string, object> d && TryPlainLength(d, out var length)) return length;
+            if (TryNumber(v, out var px)) return new Length(px, LengthUnit.Pixel);
+            return (StyleLength)QuickJSNative.ConvertToTargetType(v, typeof(StyleLength));
+        }
+        static StyleFloat AsFloat(object v) {
+            if (v == null) return StyleKeyword.Null;
+            if (TryNumber(v, out var f)) return f;
+            return (StyleFloat)QuickJSNative.ConvertToTargetType(v, typeof(StyleFloat));
+        }
+        static StyleColor AsColor(object v) {
+            if (v == null) return StyleKeyword.Null;
+            if (v is Color c) return c;
+            return (StyleColor)QuickJSNative.ConvertToTargetType(v, typeof(StyleColor));
+        }
+
+        // A number as JSON brings it: an int when it fits, else a long or a double
+        static bool TryNumber(object v, out float f) {
+            switch (v) {
+                case double d: f = (float)d; return true;
+                case int i: f = i; return true;
+                case long l: f = l; return true;
+                case float s: f = s; return true;
+                default: f = 0f; return false;
+            }
+        }
+
+        // { value, unit } or { keyword }, as parseLength writes them
+        static bool TryPlainLength(Dictionary<string, object> d, out StyleLength length) {
+            if (d.TryGetValue("keyword", out var kw) && kw != null && Convert.ToInt32(kw) != 0) {
+                length = new StyleLength((StyleKeyword)Convert.ToInt32(kw));
+                return true;
+            }
+            if (d.TryGetValue("value", out var value) && TryNumber(value, out var f) && !d.ContainsKey("__type")) {
+                var unit = d.TryGetValue("unit", out var u) && u != null ? (LengthUnit)Convert.ToInt32(u) : LengthUnit.Pixel;
+                length = new Length(f, unit);
+                return true;
+            }
+            length = default;
+            return false;
+        }
+
+        // A uniform number, or { x, y } (which ResolveValue has made a Vector2)
+        static bool TryPlainScale(object v, out Scale scale) {
+            if (TryNumber(v, out var s)) { scale = new Scale(new Vector3(s, s, 1f)); return true; }
+            if (v is Vector2 v2) { scale = new Scale(new Vector3(v2.x, v2.y, 1f)); return true; }
+            scale = default;
+            return false;
+        }
+
+        // [x, y], each a number of pixels or { value, unit }
+        static bool TryLengthPair(object v, out Length x, out Length y) {
+            x = y = default;
+            if (v is not System.Collections.IList list || list.Count != 2) return false;
+            return TryTransformLength(list[0], out x) && TryTransformLength(list[1], out y);
+        }
+
+        static bool TryTransformLength(object v, out Length length) {
+            if (TryNumber(v, out var px)) { length = new Length(px, LengthUnit.Pixel); return true; }
+            if (v is Dictionary<string, object> d && TryPlainLength(d, out var sl) && sl.keyword == StyleKeyword.Undefined) {
+                length = sl.value;
+                return true;
+            }
+            length = default;
+            return false;
+        }
         static StyleEnum<T> AsEnum<T>(object v) where T : struct, IConvertible =>
             v == null ? StyleKeyword.Null : (StyleEnum<T>)QuickJSNative.ConvertToTargetType(v, typeof(StyleEnum<T>));
 

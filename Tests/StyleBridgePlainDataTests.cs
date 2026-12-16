@@ -130,5 +130,46 @@ namespace OneJS.Tests {
             Assert.AreEqual(FlexDirection.Row, _element.style.flexDirection.value);
             Assert.AreEqual(0.5f, _element.style.opacity.value);
         }
+
+        [Test]
+        public void TheRuntimeSaysItTakesPlainTransforms() {
+            Assert.AreEqual("true", _ctx.Eval("CS.OneJS.StyleBridge.TakesPlainTransforms === true"));
+        }
+
+        [Test]
+        public void Transforms_TakePlainData() {
+            _ctx.Eval(@"CS.OneJS.StyleBridge.ApplyStyles(el, {
+                scale: 1.3, rotate: 45,
+                translate: [{ value: 10, unit: 0 }, { value: 50, unit: CS.UnityEngine.UIElements.LengthUnit.Percent }],
+                transformOrigin: [{ value: 0, unit: 0 }, { value: 100, unit: CS.UnityEngine.UIElements.LengthUnit.Percent }] })");
+            var style = _element.style;
+            Assert.AreEqual(new Vector3(1.3f, 1.3f, 1f), style.scale.value.value);
+            Assert.AreEqual(45f, style.rotate.value.angle.ToDegrees(), 1e-4f);
+            Assert.AreEqual(new Length(10f, LengthUnit.Pixel), style.translate.value.x);
+            Assert.AreEqual(new Length(50f, LengthUnit.Percent), style.translate.value.y);
+            Assert.AreEqual(new Length(0f, LengthUnit.Pixel), style.transformOrigin.value.x);
+            Assert.AreEqual(new Length(100f, LengthUnit.Percent), style.transformOrigin.value.y);
+
+            Apply("scale", "{ x: 2, y: 0.5 }");
+            Assert.AreEqual(new Vector3(2f, 0.5f, 1f), style.scale.value.value);
+
+            _ctx.Eval("CS.OneJS.StyleBridge.ApplyStyles(el, { scale: null, rotate: null, translate: null, transformOrigin: null })");
+            Assert.AreEqual(StyleKeyword.Null, style.scale.keyword);
+            Assert.AreEqual(StyleKeyword.Null, style.rotate.keyword);
+            Assert.AreEqual(StyleKeyword.Null, style.translate.keyword);
+            Assert.AreEqual(StyleKeyword.Null, style.transformOrigin.keyword);
+        }
+
+        // What an onejs-elements older than TakesPlainTransforms sends: the structs, built in JS
+        [Test]
+        public void Transforms_StillTakeTheStructs() {
+            _ctx.Eval(@"const UI = CS.UnityEngine.UIElements;
+                CS.OneJS.StyleBridge.ApplyStyles(el, {
+                    scale: new UI.StyleScale(new UI.Scale(new CS.UnityEngine.Vector3(2, 3, 1))),
+                    translate: new UI.StyleTranslate(new UI.Translate(new UI.Length(4, UI.LengthUnit.Pixel), new UI.Length(5, UI.LengthUnit.Pixel))) })");
+            Assert.AreEqual(new Vector3(2f, 3f, 1f), _element.style.scale.value.value);
+            Assert.AreEqual(new Length(4f, LengthUnit.Pixel), _element.style.translate.value.x);
+            Assert.AreEqual(new Length(5f, LengthUnit.Pixel), _element.style.translate.value.y);
+        }
     }
 }
