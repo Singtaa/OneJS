@@ -14,14 +14,15 @@ namespace OneJS.Tests.Models {
     /// MeshRenderer that ModelLit's skin variant poses from the joint palette, drawn where the same
     /// actor skinned on the CPU is drawn, culled by bounds that hold its clips' reach, and an actor
     /// whose pose does not move writes nothing to the palette. The fixture is reach.glb: `Reach`
-    /// carries the upper box 4 units to the side (glTF's +x, which is Unity's -x).
+    /// carries the upper box 4 units to the side (glTF's +x, which is Unity's -x). parts.glb is
+    /// many parts on one skeleton, as a character dressed in separate meshes is.
     /// </summary>
     public class GpuSkinPlayModeTests {
-        static string Fixture([CallerFilePath] string here = "") =>
-            Path.Combine(Path.GetDirectoryName(here), "Fixtures~", "reach.glb");
+        static string Fixture(string name, [CallerFilePath] string here = "") =>
+            Path.Combine(Path.GetDirectoryName(here), "Fixtures~", name);
 
-        static IEnumerator Load(System.Action<int> done) {
-            Task<int> task = ModelBridge.Load(Fixture());
+        static IEnumerator Load(System.Action<int> done, string fixture = "reach.glb") {
+            Task<int> task = ModelBridge.Load(Fixture(fixture));
             while (!task.IsCompleted) yield return null;
             Assert.That(task.Exception, Is.Null);
             done(task.Result);
@@ -91,7 +92,7 @@ namespace OneJS.Tests.Models {
         }
 
         // An actor held at the end of Reach, the arm 4 units to the side, drawn for a few frames.
-        IEnumerator Reached(int model, bool gpu, System.Action<int> made) {
+        static IEnumerator Reached(int model, bool gpu, System.Action<int> made) {
             ModelBridge.GpuSkinning = gpu;
             int actor = ModelBridge.Spawn(model, 0, 0, 0, 180, 1, false, false);
             Assert.That(ModelBridge.Play(actor, "Reach", false, 0), Is.True);
@@ -200,6 +201,76 @@ namespace OneJS.Tests.Models {
             Assert.That(ModelBridge.GpuSkinCount, Is.EqualTo(2));
             Assert.That(ModelBridge.Attach(hat, tom, "arm", 0, 0, 0, 0, 0, 0, 0.25f), Is.EqualTo(""));
             Assert.That(ModelBridge.ActorObject(hat).transform.parent.name, Is.EqualTo("arm"));
+        }
+    
+        // parts.glb: 41 parts on one skeleton of 128 joints. 40 of them list its joints three ways
+        // with the same bind poses from the same place, so they read one run of 128 joints; the
+        // 41st's node sits elsewhere, so it has a run of its own.
+        const int PartsJoints = 128, PartsRuns = 2, PartsRenderers = 41;
+
+        [UnityTest]
+        public IEnumerator ManyPartsOnOneSkeleton_TakeOneRangeOfThePaletteAnActor() {
+            RequireGpuSkins();
+            int model = 0;
+            yield return Load(m => model = m, "parts.glb");
+            // Enough actors that a range a part would fill the palette: a part lists 128 joints or
+            // 2, so an actor of a range a part takes 15 x 128 + 26 x 2, 1,972, and 100 of them
+            // 197,200, over MostPaletteJoints. Two runs an actor is 100 x 2 x 128, 25,600.
+            const int actors = 100;
+            int first = 0;
+            for (int i = 0; i < actors; i++) {
+                int actor = ModelBridge.Spawn(model, (i % 10) * 2, 0, (i / 10) * 2, 180, 1, false, false);
+                if (i == 0) first = actor;
+            }
+            Assert.That(ModelBridge.ActorObject(first).GetComponentsInChildren<MeshRenderer>(true).Length, Is.EqualTo(PartsRenderers), "the first actor's parts are not all on the graphics card");
+            Assert.That(ModelBridge.GpuSkinCount, Is.EqualTo(actors), "actors fell back to the CPU: the palette filled");
+        }
+
+        [UnityTest]
+        public IEnumerator ManyPartsOnOneSkeleton_WriteEachJointOnceAPose() {
+            RequireGpuSkins();
+            int model = 0;
+            yield return Load(m => model = m, "parts.glb");
+            Screen(0, 1, -10);
+            int actor = ModelBridge.Spawn(model, 0, 0, 0, 180, 1, false, false);
+            Assert.That(ModelBridge.Play(actor, "Reach", true, 0), Is.True);
+            yield return Draw(2);
+            int poses = ModelBridge.PosesWritten, joints = ModelBridge.JointsWritten;
+            yield return Draw(6);
+            poses = ModelBridge.PosesWritten - poses;
+            joints = ModelBridge.JointsWritten - joints;
+            Assert.That(poses, Is.GreaterThanOrEqualTo(4), "the clip's pose was not written, so nothing was counted");
+            Assert.That(joints, Is.EqualTo(poses * PartsRuns * PartsJoints), $"{joints / poses} joints written a pose");
+        }
+
+        [UnityTest]
+        public IEnumerator ManyPartsOnOneSkeleton_ArePosedWhereTheCpuPosesThem() {
+            RequireGpuSkins();
+            int model = 0;
+            yield return Load(m => model = m, "parts.glb");
+            Screen(0, 1, -10);
+
+            int gpu = 0;
+            yield return Reached(model, true, a => gpu = a);
+            Assert.That(ModelBridge.ActorObject(gpu).GetComponentInChildren<SkinnedMeshRenderer>(true), Is.Null, "the parts stayed on the CPU");
+            var onGpu = Covered();
+            ModelBridge.Destroy(gpu);
+
+            int cpu = 0;
+            yield return Reached(model, false, a => cpu = a);
+            var onCpu = Covered();
+            ModelBridge.Destroy(cpu);
+
+            ModelBridge.GpuSkinning = true;
+            ModelBridge.Spawn(model, 0, 0, 0, 180, 1, false, false);
+            yield return Draw(4);
+            var standing = Covered();
+
+            var (differ, either) = Compare(onGpu, onCpu);
+            var (apart, _) = Compare(standing, onCpu);
+            Assert.That(either, Is.GreaterThan(200), "nothing was drawn, so nothing was compared");
+            Assert.That(apart, Is.GreaterThan(either / 5), "the parts in their bind pose cover what the posed ones do: the fixture proves nothing");
+            Assert.That(differ, Is.LessThanOrEqualTo(either / 50), $"{differ} of {either} pixels differ between the graphics card's pose and the CPU's");
         }
     }
 }
