@@ -1174,6 +1174,8 @@ FastPath.StaticProperty<Time, float>("deltaTime", () => Time.deltaTime);
 FastPath.Property<Transform, Vector3>("position", t => t.position, (t,v) => t.position = v);
 ```
 
+Calls that miss the fast path go through reflection, which needs the type and member names as strings. `PtrToNameUtf8` (`QuickJSNative.cs`) decodes each name once and keeps it in a 1024-slot table keyed by the name's UTF-8 bytes, so a name JS sends every frame costs no allocation after its first call. Names over 256 bytes and string *values* are decoded per call as before. `MemberNameDecodingTests` guards it.
+
 ## Zero-Allocation Interop (QuickJSNative.ZeroAlloc.cs)
 
 For per-frame calls (e.g. GPU compute uniforms and dispatch), a C# method can be bound once and called from JS with no managed allocation.
