@@ -206,13 +206,14 @@ namespace OneJS.Tests.Models {
             Assert.That(ModelBridge.ShowPart(actor, "Hat", false), Is.True);
             Assert.That(ModelBridge.ShowPart(actor, "Coat", false), Is.True);
 
-            // Palette joint zero is reserved. Each part takes two joints, and each joint has three
-            // texels. The alpha of the arm's first texel is the horizontal translation.
+            // Palette joint zero is reserved. Body and Hat read one run of two joints and Coat,
+            // under a node of its own, another. Each joint has three texels; the alpha of the
+            // arm's first texel is its horizontal translation.
             float[] ArmTranslations() {
                 var palette = (Texture2D)Shader.GetGlobalTexture("_OjSkinPalette");
                 Assert.That(palette, Is.Not.Null);
-                return Enumerable.Range(0, renderers.Length)
-                    .Select(part => palette.GetPixel((2 + part * 2) * 3, 0).a)
+                return Enumerable.Range(0, 2)
+                    .Select(run => palette.GetPixel((2 + run * 2) * 3, 0).a)
                     .ToArray();
             }
 
@@ -226,16 +227,19 @@ namespace OneJS.Tests.Models {
             anim.Sample();
             yield return Draw(3);
             var reaching = ArmTranslations();
-            Assert.That(reaching[0], Is.Not.EqualTo(standing[0]).Within(0.1f), "the visible arm changed pose");
-            Assert.That(reaching.Where((x, part) => Mathf.Abs(x - standing[part]) > 0.1f).Count(), Is.EqualTo(1),
-                "only the shown part's joint matrices should change");
+            Assert.That(reaching[0], Is.Not.EqualTo(standing[0]).Within(0.1f), "the shown body's joints changed pose");
+            Assert.That(reaching[1], Is.EqualTo(standing[1]).Within(0.01f), "the joints only the hidden coat reads should not be written");
 
+            // The hat reads the body's joints, which are already posed.
             Assert.That(ModelBridge.ShowPart(actor, "Hat", true), Is.True);
             yield return Draw(1);
-            var shown = ArmTranslations();
             Assert.That(renderers[1].enabled, Is.True);
-            Assert.That(shown[1], Is.EqualTo(reaching[0]).Within(0.01f), "the hat takes the current pose even while the clip is paused");
-            Assert.That(shown[2], Is.EqualTo(standing[2]).Within(0.01f));
+            Assert.That(ArmTranslations()[1], Is.EqualTo(standing[1]).Within(0.01f), "showing the hat wrote the coat's joints");
+
+            Assert.That(ModelBridge.ShowPart(actor, "Coat", true), Is.True);
+            yield return Draw(1);
+            Assert.That(renderers[2].enabled, Is.True);
+            Assert.That(ArmTranslations()[1], Is.EqualTo(reaching[0]).Within(0.01f), "the coat takes the current pose even while the clip is paused");
         }
 
         [UnityTest]

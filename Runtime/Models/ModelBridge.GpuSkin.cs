@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -13,6 +14,14 @@ namespace OneJS.Models {
     // renderers are made MeshRenderers over the same mesh at spawn, and ModelLit's _OJ_SKIN
     // variant skins each vertex from a palette: one texture of every such actor's joints, three
     // texels a joint (its 3x4 matrix, from the renderer's space to the renderer's space posed).
+    //
+    // An actor takes one range of the palette, laid out once a model (SkinLayout). A model of many
+    // parts on one skeleton, as a character dressed in separate meshes is, lists each joint of each
+    // part, and a joint two parts both list with the same bind pose, their renderers in the same
+    // place, is the same matrix: it is written once and both read it. A part that lists its joints
+    // in another order than the range has them draws from a copy of its mesh whose vertices name
+    // the range's joints, one copy a model. So such a model costs its skeleton once an actor, not
+    // once a part.
     // The palette is a texture rather than a storage buffer so the same variant runs on WebGL 2,
     // which has no storage buffers, and on a WebGPU device that allows none in the vertex stage.
     //
@@ -60,13 +69,54 @@ namespace OneJS.Models {
         // How many joints those poses wrote, for the tests.
         internal static int JointsWritten { get; private set; }
 
-        /// <summary>One renderer of an actor skinned on the graphics card, and its place in the palette.</summary>
+        /// <summary>
+        /// One renderer of an actor skinned on the graphics card, its joints, and where its vertices'
+        /// joint 0 is in the actor's range of the palette.
+        /// </summary>
         internal sealed class GpuSkin {
             public MeshRenderer renderer;
+            public Transform[] bones;
+            public int offset;
+            public int run;
+        }
+
+        /// <summary>
+        /// Joints of an actor written to its range of the palette, in the space of the renderers that
+        /// read them, from `offset` on.
+        /// </summary>
+        internal sealed class GpuJoints {
             public Transform space;
             public Transform[] bones;
-            public Matrix4x4[] bindposes;
-            public int baseJoint;
+            public List<Matrix4x4> bindposes;
+            public int offset;
+            public bool wanted;
+        }
+
+        /// <summary>
+        /// How each actor of a model lays out its range of the palette (see the top of this file):
+        /// its length, each skin's offset in it and the mesh it draws (null for its own), and the
+        /// runs of joints written, each in one skin's space.
+        /// </summary>
+        internal sealed class SkinLayout {
+            public int joints;
+            public int[] offsets;
+            public int[] runOf;
+            public Mesh[] meshes;
+            public JointRun[] runs;
+        }
+
+        /// <summary>
+        /// A run of a layout: the skin whose renderer's space it is in, where it starts, and for each
+        /// joint the skin and the place in that skin's bones it is found at, and its bind pose.
+        /// </summary>
+        internal sealed class JointRun {
+            public int space;
+            public int offset;
+            public List<int> skins = new();
+            public List<int> joints = new();
+            public List<Matrix4x4> bindposes = new();
+            // The entries listing each joint, to find one again.
+            public Dictionary<Transform, List<int>> byJoint = new();
         }
 
         /// <summary>A model's material as its skins on the graphics card draw it: a copy with _OJ_SKIN on.</summary>
@@ -97,7 +147,100 @@ namespace OneJS.Models {
                 }
             }
             m.gpuSkinned = can;
+            if (can) m.skinLayout = LayOutSkins(m.template.transform, m.template.GetComponentsInChildren<SkinnedMeshRenderer>(true));
             return can;
+        }
+
+        // A model's layout (SkinLayout). The skins listing the most joints go first, so a part that
+        // lists the whole skeleton keeps its own numbering and draws its own mesh.
+        static SkinLayout LayOutSkins(Transform root, SkinnedMeshRenderer[] skins) {
+            int n = skins.Length;
+            var bones = new Transform[n][];
+            var bindposes = new Matrix4x4[n][];
+            var places = new Matrix4x4[n];
+            var order = new int[n];
+            var lengths = new int[n];
+            for (int i = 0; i < n; i++) {
+                bones[i] = skins[i].bones;
+                bindposes[i] = skins[i].sharedMesh.bindposes;
+                places[i] = root.worldToLocalMatrix * skins[i].transform.localToWorldMatrix;
+                order[i] = i;
+                lengths[i] = -bones[i].Length * n + i;
+            }
+            System.Array.Sort(lengths, order);
+
+            var runs = new List<JointRun>();
+            var runOf = new JointRun[n];
+            var maps = new int[n][];
+            foreach (int i in order) {
+                // A mesh that cannot be read cannot be renumbered, so it keeps a run of its own.
+                bool shares = skins[i].sharedMesh.isReadable;
+                JointRun run = null;
+                if (shares) {
+                    foreach (var r in runs) {
+                        var at = skins[r.space].transform;
+                        if (at.parent == skins[i].transform.parent && places[r.space] == places[i] && skins[r.space].sharedMesh.isReadable) { run = r; break; }
+                    }
+                }
+                if (run == null) runs.Add(run = new JointRun { space = i });
+                runOf[i] = run;
+                var map = maps[i] = new int[bones[i].Length];
+                for (int j = 0; j < map.Length; j++) {
+                    var joint = bones[i][j];
+                    int found = -1;
+                    if (shares && joint != null && run.byJoint.TryGetValue(joint, out var listed)) {
+                        foreach (int e in listed) if (run.bindposes[e] == bindposes[i][j]) { found = e; break; }
+                    }
+                    if (found < 0) {
+                        found = run.joints.Count;
+                        run.skins.Add(i);
+                        run.joints.Add(j);
+                        run.bindposes.Add(bindposes[i][j]);
+                        if (joint != null) {
+                            if (!run.byJoint.TryGetValue(joint, out listed)) run.byJoint[joint] = listed = new List<int>();
+                            listed.Add(found);
+                        }
+                    }
+                    map[j] = found;
+                }
+            }
+
+            var layout = new SkinLayout { offsets = new int[n], runOf = new int[n], meshes = new Mesh[n], runs = runs.ToArray() };
+            foreach (var run in runs) {
+                run.offset = layout.joints;
+                run.byJoint = null;
+                layout.joints += run.joints.Count;
+            }
+            for (int i = 0; i < n; i++) {
+                var map = maps[i];
+                layout.runOf[i] = runs.IndexOf(runOf[i]);
+                bool inOrder = true;
+                for (int j = 1; j < map.Length && inOrder; j++) inOrder = map[j] == map[0] + j;
+                if (inOrder) {
+                    layout.offsets[i] = runOf[i].offset + map[0];
+                } else {
+                    layout.offsets[i] = runOf[i].offset;
+                    layout.meshes[i] = Renumbered(skins[i].sharedMesh, map);
+                }
+            }
+            return layout;
+        }
+
+        // A copy of a skinned mesh whose vertices name joints by `map`.
+        static Mesh Renumbered(Mesh mesh, int[] map) {
+            var copy = Object.Instantiate(mesh);
+            copy.name = mesh.name + " (joints renumbered)";
+            var perVertex = mesh.GetBonesPerVertex();
+            var weights = mesh.GetAllBoneWeights();
+            var renumbered = new NativeArray<BoneWeight1>(weights.Length, Allocator.Temp);
+            for (int k = 0; k < weights.Length; k++) {
+                var w = weights[k];
+                w.boneIndex = map[w.boneIndex];
+                renumbered[k] = w;
+            }
+            copy.SetBoneWeights(perVertex, renumbered);
+            renumbered.Dispose();
+            return copy;
         }
 
         static bool SkinnableOnGpu(SkinnedMeshRenderer skin) {
@@ -118,20 +261,28 @@ namespace OneJS.Models {
 
         /// <summary>
         /// Makes a new actor's skinned renderers MeshRenderers that ModelLit skins, before it is
-        /// active. Null where it keeps them (see the top of this file).
+        /// active, with the joints it writes and the length of its range. No skins where it keeps
+        /// them (see the top of this file).
         /// </summary>
-        static GpuSkin[] SkinOnGpu(GameObject go, Model m) {
-            if (!GpuSkinsHere || !GpuSkinnable(m)) return null;
+        static (GpuSkin[] skins, GpuJoints[] written, int joints) SkinOnGpu(GameObject go, Model m) {
+            if (!GpuSkinsHere || !GpuSkinnable(m)) return default;
+            var layout = m.skinLayout;
+            if (_paletteJoints + layout.joints > MostPaletteJoints && !(_freePalette.TryGetValue(layout.joints, out var free) && free.Count > 0)) return default;
             var skins = go.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-            int joints = 0;
-            foreach (var skin in skins) joints += skin.bones.Length;
-            if (_paletteJoints + joints > MostPaletteJoints && !FreeRangesFor(skins)) return null;
+            var bonesOf = new Transform[skins.Length][];
+            for (int i = 0; i < skins.Length; i++) bonesOf[i] = skins[i].bones;
+            var written = new GpuJoints[layout.runs.Length];
+            for (int k = 0; k < written.Length; k++) {
+                var run = layout.runs[k];
+                var bones = new Transform[run.joints.Count];
+                for (int e = 0; e < bones.Length; e++) bones[e] = bonesOf[run.skins[e]][run.joints[e]];
+                written[k] = new GpuJoints { space = skins[run.space].transform, bones = bones, bindposes = run.bindposes, offset = run.offset };
+            }
             var made = new GpuSkin[skins.Length];
             for (int i = 0; i < skins.Length; i++) {
                 var skin = skins[i];
                 var host = skin.gameObject;
-                var mesh = skin.sharedMesh;
-                var bones = skin.bones;
+                var mesh = layout.meshes[i] != null ? layout.meshes[i] : skin.sharedMesh;
                 var materials = SkinMaterials(m, skin.sharedMaterials);
                 var cast = skin.shadowCastingMode;
                 bool receive = skin.receiveShadows, enabled = skin.enabled;
@@ -149,22 +300,9 @@ namespace OneJS.Models {
                 r.renderingLayerMask = layers;
                 r.enabled = enabled;
                 r.localBounds = m.skinSpaces[i];
-                var bindposes = new Matrix4x4[bones.Length];
-                var all = mesh.GetBindposes();
-                for (int j = 0; j < bones.Length; j++) bindposes[j] = all[j];
-                made[i] = new GpuSkin { renderer = r, space = host.transform, bones = bones, bindposes = bindposes };
+                made[i] = new GpuSkin { renderer = r, bones = bonesOf[i], offset = layout.offsets[i], run = layout.runOf[i] };
             }
-            return made;
-        }
-
-        // Whether freed ranges alone can hold every skin of a spawn, when the palette is full.
-        static bool FreeRangesFor(SkinnedMeshRenderer[] skins) {
-            var wanted = new Dictionary<int, int>();
-            foreach (var skin in skins) wanted[skin.bones.Length] = wanted.TryGetValue(skin.bones.Length, out var n) ? n + 1 : 1;
-            foreach (var pair in wanted) {
-                if (!_freePalette.TryGetValue(pair.Key, out var free) || free.Count < pair.Value) return false;
-            }
-            return true;
+            return (made, written, layout.joints);
         }
 
         // The copies of a skin's materials with the skin variant on, one a material a model.
@@ -184,7 +322,10 @@ namespace OneJS.Models {
             return copies;
         }
 
+        // A model's copies for its skins on the graphics card: its materials and renumbered meshes.
         static void FreeSkinMaterials(Model m) {
+            if (m.skinLayout != null) foreach (var mesh in m.skinLayout.meshes) if (mesh != null) Kill(mesh);
+            m.skinLayout = null;
             if (m.skinMaterials == null) return;
             foreach (var held in m.skinMaterials.Values) Kill(held.copy);
             m.skinMaterials = null;
@@ -208,10 +349,10 @@ namespace OneJS.Models {
             }
         }
 
-        /// <summary>Gives a new actor's skins their places in the palette and writes its pose there.</summary>
+        /// <summary>Gives a new actor its range of the palette and writes its pose there.</summary>
         static void StartGpuSkins(Actor a) {
             if (a.gpuSkins == null) return;
-            foreach (var s in a.gpuSkins) s.baseJoint = TakePalette(s.bones.Length);
+            a.gpuBase = TakePalette(a.gpuJoints);
             if (a.anim != null) {
                 var states = new List<AnimationState>();
                 foreach (AnimationState state in a.anim) states.Add(state);
@@ -227,8 +368,9 @@ namespace OneJS.Models {
 
         static void FreeGpuSkins(Actor a) {
             if (a.gpuSkins == null) return;
-            foreach (var s in a.gpuSkins) GivePalette(s.baseJoint, s.bones.Length);
+            GivePalette(a.gpuBase, a.gpuJoints);
             a.gpuSkins = null;
+            a.gpuWritten = null;
             if (_gpuSkinned.Remove(a) && _gpuSkinned.Count == 0) RenderPipelineManager.beginContextRendering -= PosesFor;
         }
 
@@ -265,7 +407,7 @@ namespace OneJS.Models {
         // that is not skinned on the graphics card.
         static uint SkinBaseBits(Actor a, Renderer r) {
             if (a.gpuSkins == null) return 0;
-            foreach (var s in a.gpuSkins) if (s.renderer == r) return (uint)s.baseJoint << SkinBaseShift;
+            foreach (var s in a.gpuSkins) if (s.renderer == r) return (uint)(a.gpuBase + s.offset) << SkinBaseShift;
             return 0;
         }
 
@@ -331,37 +473,45 @@ namespace OneJS.Models {
             return moved;
         }
 
-        // A newly shown part needs the current pose even if the clip is paused.
+        // A newly shown part needs the current pose even if the clip is paused: the joints it reads.
         static void RefreshGpuSkin(Actor a, Renderer renderer) {
             foreach (var skin in a.gpuSkins) {
                 if (skin.renderer != renderer) continue;
-                WriteSkinPose(skin);
+                WriteJoints(a, a.gpuWritten[skin.run]);
                 return;
             }
         }
 
+        // The joints a shown part reads. A run only hidden parts read is left until one is shown
+        // (RefreshGpuSkin).
         static void WritePose(Actor a) {
             bool wrote = false;
+            foreach (var run in a.gpuWritten) run.wanted = false;
             foreach (var s in a.gpuSkins) {
-                if (s.renderer == null || !s.renderer.enabled) continue;
-                WriteSkinPose(s);
+                if (s.renderer != null && s.renderer.enabled) a.gpuWritten[s.run].wanted = true;
+            }
+            foreach (var run in a.gpuWritten) {
+                if (!run.wanted) continue;
+                WriteJoints(a, run);
                 wrote = true;
             }
             if (wrote) PosesWritten++;
         }
 
-        // Each joint as a 3x4 matrix in the renderer's space: its inverse, the joint and the bind pose.
-        static void WriteSkinPose(GpuSkin skin) {
-            var toSpace = skin.space.worldToLocalMatrix;
-            int t = skin.baseJoint * 3;
-            for (int j = 0; j < skin.bones.Length; j++, t += 3) {
-                var bone = skin.bones[j];
-                var m = bone != null ? toSpace * bone.localToWorldMatrix * skin.bindposes[j] : Matrix4x4.identity;
+        // Each joint of a run as a 3x4 matrix from its renderers' space to the same space posed:
+        // the renderer's inverse, the joint, and the joint's bind pose.
+        static void WriteJoints(Actor a, GpuJoints run) {
+            if (run.space == null) return;
+            var toSpace = run.space.worldToLocalMatrix;
+            int t = (a.gpuBase + run.offset) * 3;
+            for (int j = 0; j < run.bones.Length; j++, t += 3) {
+                var bone = run.bones[j];
+                var m = bone != null ? toSpace * bone.localToWorldMatrix * run.bindposes[j] : Matrix4x4.identity;
                 _palette[t] = new Vector4(m.m00, m.m01, m.m02, m.m03);
                 _palette[t + 1] = new Vector4(m.m10, m.m11, m.m12, m.m13);
                 _palette[t + 2] = new Vector4(m.m20, m.m21, m.m22, m.m23);
             }
-            JointsWritten += skin.bones.Length;
+            JointsWritten += run.bones.Length;
             _paletteChanged = true;
         }
     }

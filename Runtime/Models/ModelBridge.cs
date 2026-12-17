@@ -66,9 +66,10 @@ namespace OneJS.Models {
             public bool hasColorMask;
             // Each skinned renderer's reach in its own space (PrepareSkins), and whether its actors
             // skin on the graphics card, asked at its first spawn, with the copies of its materials
-            // that do (ModelBridge.GpuSkin.cs).
+            // that do, and how its actors lay out their range of the palette (ModelBridge.GpuSkin.cs).
             public Bounds[] skinSpaces;
             public bool? gpuSkinned;
+            public SkinLayout skinLayout;
             public Dictionary<Material, SkinMaterial> skinMaterials;
         }
 
@@ -172,9 +173,12 @@ namespace OneJS.Models {
             public TextureSlot[][] textureSlots;
             // Applied to every clip, including one played after it was set.
             public float speed = 1;
-            // Its renderers skinned on the graphics card, null for none, its clips' states, and
-            // the pose its palette was last written in (ModelBridge.GpuSkin.cs).
+            // Its renderers skinned on the graphics card, null for none, the joints it writes to its
+            // range of the palette and that range, its clips' states, and the pose its palette was
+            // last written in (ModelBridge.GpuSkin.cs).
             public GpuSkin[] gpuSkins;
+            public GpuJoints[] gpuWritten;
+            public int gpuBase, gpuJoints;
             public AnimationState[] states;
             public float[] pose;
             // Its rectangle of the baked light's atlas, as a uv scale and offset; zero when it has none.
@@ -757,7 +761,7 @@ namespace OneJS.Models {
             box.size = m.bounds.size;
             Mark(go);
             // While it is inactive, so its Animation is enabled with the renderers it will have.
-            var gpuSkins = SkinOnGpu(go, m);
+            var (gpuSkins, gpuWritten, gpuJoints) = SkinOnGpu(go, m);
             go.SetActive(true);
 
             var id = ++_next;
@@ -767,6 +771,8 @@ namespace OneJS.Models {
                 anim = go.GetComponentInChildren<Animation>(true),
                 renderers = go.GetComponentsInChildren<Renderer>(true),
                 gpuSkins = gpuSkins,
+                gpuWritten = gpuWritten,
+                gpuJoints = gpuJoints,
             };
             StartGpuSkins(actor);
             _actors[id] = actor;
