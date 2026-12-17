@@ -1,3 +1,14 @@
+# [2026-12-16] v3.9.21
+
+Styles animated from JavaScript every frame make far less garbage: a HUD animating 16 popups through React state went from about 81 KB to 8 KB a frame. The transforms part needs onejs-elements 0.1.1, which a fresh `npm install` picks up.
+
+- Transforms set from JS (scale, rotate, translate, transform origin) cross to C# as plain numbers, in one call
+- Numbers, lengths and colours set from JS skip a reflected conversion
+- JSON objects sent from JS are read with far less garbage
+- A `}` inside a nested string no longer ends its object early
+- Calls from JS no longer decode the type and member names each time
+- Constructors called from JS are looked up once per type
+
 # [2026-12-09] v3.9.20
 
 Build errors from the editor's watcher now reach the Console, and the default theme draws as written on every Unity version from 6.3 to 6.7. Calling a C# static member that does not exist throws a plain `TypeError` instead of `Method not found`.
