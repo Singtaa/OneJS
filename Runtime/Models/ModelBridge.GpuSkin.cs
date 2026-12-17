@@ -57,6 +57,8 @@ namespace OneJS.Models {
 
         // How many times an actor's pose has been written to the palette, for the tests.
         internal static int PosesWritten { get; private set; }
+        // How many joints those poses wrote, for the tests.
+        internal static int JointsWritten { get; private set; }
 
         /// <summary>One renderer of an actor skinned on the graphics card, and its place in the palette.</summary>
         internal sealed class GpuSkin {
@@ -344,6 +346,7 @@ namespace OneJS.Models {
                     _palette[t + 1] = new Vector4(m.m10, m.m11, m.m12, m.m13);
                     _palette[t + 2] = new Vector4(m.m20, m.m21, m.m22, m.m23);
                 }
+                JointsWritten += s.bones.Length;
             }
             _paletteChanged = true;
             PosesWritten++;
