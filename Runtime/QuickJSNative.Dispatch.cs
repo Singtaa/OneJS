@@ -212,8 +212,8 @@ namespace OneJS {
                 // ============================================================
                 // SLOW PATH: now we allocate strings for reflection
                 // ============================================================
-                string typeName = PtrToStringUtf8(reqPtr->typeName);
-                string memberName = PtrToStringUtf8(reqPtr->memberName);
+                string typeName = PtrToNameUtf8(reqPtr->typeName);
+                string memberName = PtrToNameUtf8(reqPtr->memberName);
 
                 // Asked only of a name TypeExists has said is no type, so it is not
                 // resolved again: a name that resolves to nothing is not cached, and
@@ -873,7 +873,7 @@ namespace OneJS {
                 case InteropType.Vector3:
                     return new Vector3(v.vecX, v.vecY, v.vecZ);
                 case InteropType.Vector4:
-                    var hint = PtrToStringUtf8(v.typeHint);
+                    var hint = PtrToNameUtf8(v.typeHint);
                     if (hint == "color") {
                         return new Color(v.vecX, v.vecY, v.vecZ, v.vecW);
                     }
