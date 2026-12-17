@@ -600,8 +600,6 @@ namespace OneJS {
             }
         }
 
-        // The thrown JS error carries the one-line summary; the exception itself,
-        // stack and all, rides along to whichever report the error reaches.
         // A type's public constructors with their parameters, read once: both
         // GetConstructors and GetParameters build a new array on every call, and a
         // constructor called from JS each frame would pay for both each time.
@@ -610,6 +608,8 @@ namespace OneJS {
         static (ConstructorInfo ctor, ParameterInfo[] parms)[] ConstructorsOf(Type type) =>
             _ctorCache.GetOrAdd(type, t => Array.ConvertAll(t.GetConstructors(), c => (c, c.GetParameters())));
 
+        // The thrown JS error carries the one-line summary; the exception itself,
+        // stack and all, rides along to whichever report the error reaches.
         static unsafe void FailWithException(InteropInvokeResult* resPtr, InteropInvokeRequest* reqPtr, Exception ex) {
             string typeName = PtrToStringUtf8(reqPtr->typeName) ?? "<unknown>";
             string memberName = PtrToStringUtf8(reqPtr->memberName) ?? "<unknown>";
