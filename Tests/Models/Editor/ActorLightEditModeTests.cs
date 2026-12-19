@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using OneJS.Models;
 using OneJS.Utils;
@@ -76,8 +77,63 @@ namespace OneJS.Tests.Models {
             Assert.That(ModelBridge.SetActorLight(actor, float.NaN, 0, 0, 1, 1, 1, 1, 0, -1, 0), Does.Contain("ambient"));
         }
 
-        // The middle pixel of the scene from the camera at -z, over black.
-        static Color32 Middle() {
+        [Test]
+        public void AmbientTint_DefaultWhiteKeepsTheSamePixels() {
+            var material = MakeLitSquare(out var sun, out _);
+            sun.enabled = true;
+            var implicitWhite = Shot();
+            Assert.That(implicitWhite[16 * 32 + 16].b, Is.GreaterThan(40), "the lit square covers the centre");
+            var rgba = implicitWhite.SelectMany(p => new[] { p.r, p.g, p.b, p.a }).ToArray();
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            TestContext.Out.WriteLine($"Default ModelLit RGBA SHA-256: {System.BitConverter.ToString(sha.ComputeHash(rgba))}");
+            Assert.That(material.HasProperty("_AmbientTint"), "ModelLit exposes a pack material's ambient tint");
+            Assert.That(material.GetColor("_AmbientTint"), Is.EqualTo(Color.white));
+            material.SetColor("_AmbientTint", Color.white);
+            Assert.That(Shot(), Is.EqualTo(implicitWhite));
+        }
+
+        [Test]
+        public void AmbientTint_MultipliesFill_AndLeavesTheSunAlone() {
+            var material = MakeLitSquare(out var sun, out var actor);
+            var fill = Middle();
+            sun.enabled = true;
+            var sunAndFill = Middle();
+            Assert.That(sunAndFill.r, Is.GreaterThan(fill.r + 10), "the directional light reaches the square");
+
+            material.SetColor("_AmbientTint", new Color(1, 1, 0, 0.25f));
+            var sunAndTintedFill = Middle();
+            sun.enabled = false;
+            var tintedFill = Middle();
+            Assert.That(fill.b, Is.GreaterThan(tintedFill.b + 30), "blue diffuse fill was tinted");
+            Assert.That(tintedFill.r, Is.EqualTo(fill.r), "a white tint channel is neutral");
+            Assert.That(tintedFill.g, Is.EqualTo(fill.g));
+            Assert.That(tintedFill.a, Is.EqualTo(fill.a), "tint alpha is unused");
+
+            Assert.That(ModelBridge.SetActorLight(actor, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1), Is.Empty);
+            sun.enabled = true;
+            var tintedSunOnly = Shot();
+            Assert.That(sunAndTintedFill.b, Is.EqualTo(tintedSunOnly[16 * 32 + 16].b));
+            material.SetColor("_AmbientTint", Color.white);
+            Assert.That(Shot(), Is.EqualTo(tintedSunOnly), "tint leaves direct sunlight unchanged");
+        }
+
+        static Material MakeLitSquare(out Light sun, out int actor) {
+            int model = ModelBridge.CreateMesh(true, false, false, 0.75f, 0.6f, 0.5f, 1);
+            Assert.That(ModelBridge.SetMesh(model, Square, TwoTriangles, Toward, null, null), Is.Empty);
+            actor = ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
+            Assert.That(ModelBridge.SetActorLight(actor, 0.7f, 0.7f, 0.7f, 0, 0, 0, 0, 0, 0, 1), Is.Empty);
+            sun = new GameObject("Test Sun").AddComponent<Light>();
+            sun.transform.SetParent(ModelBridge.ActorObject(actor).transform, false);
+            sun.type = LightType.Directional;
+            sun.intensity = 0.3f;
+            sun.enabled = false;
+            return ModelBridge.MaterialOf(model);
+        }
+
+        static Color32 Middle() => Shot()[16 * 32 + 16];
+
+        // The scene from the camera at -z, over black.
+        static Color32[] Shot() {
             var target = new RenderTexture(32, 32, 24);
             var camera = new GameObject("Test Camera").AddComponent<Camera>();
             var read = new Texture2D(32, 32, TextureFormat.RGBA32, false);
@@ -92,11 +148,11 @@ namespace OneJS.Tests.Models {
                 RenderTexture.active = target;
                 read.ReadPixels(new Rect(0, 0, 32, 32), 0, 0);
                 RenderTexture.active = was;
-                return read.GetPixel(16, 16);
+                return read.GetPixels32();
             } finally {
                 Object.DestroyImmediate(camera.gameObject);
                 Object.DestroyImmediate(read);
-                target.Release();
+                Object.DestroyImmediate(target);
             }
         }
     }

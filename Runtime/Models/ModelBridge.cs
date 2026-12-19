@@ -46,8 +46,9 @@ namespace OneJS.Models {
         static readonly int ColorMaskId = Shader.PropertyToID("_ColorMask");
 
         class Model {
-            // Null for a model made from arrays, which has `built` instead.
             public GltfImport import;
+            // Packed templates share the bundle that owns their assets.
+            public Action releasePack;
             public GameObject template;
             public Bounds bounds;
             public string[] clips;
@@ -62,6 +63,7 @@ namespace OneJS.Models {
             public List<Material> colored;
             // A linear copy of its colour mask (ModelBridge.Colors.cs), null without one.
             public RenderTexture paintMask;
+            public bool hasColorMask;
             // Each skinned renderer's reach in its own space (PrepareSkins), and whether its actors
             // skin on the graphics card, asked at its first spawn, with the copies of its materials
             // that do, and how its actors lay out their range of the palette (ModelBridge.GpuSkin.cs).
@@ -169,10 +171,8 @@ namespace OneJS.Models {
             public Color[] colors;
             // Added after its light, black for none: a body flashing bright when struck.
             public Color flash = Color.black;
-            // Its own texture (ModelBridge.Texture.cs): the one a cart gave, the bridge's copy of it, and the materials it wore before.
-            public Texture textureGiven;
-            public RenderTexture textureCopy;
-            public Material[][] ownMaterials;
+            // Source materials and per-slot overrides, made the first time it wears a picture.
+            public TextureSlot[][] textureSlots;
             // Applied to every clip, including one played after it was set.
             public float speed = 1;
             // Its renderers skinned on the graphics card, null for none, the joints it writes to its
@@ -287,24 +287,36 @@ namespace OneJS.Models {
             // enough for a texel to be smaller than a pixel. A third more memory a picture.
             var settings = new ImportSettings { AnimationMethod = AnimationMethod.Legacy, GenerateMipMaps = true };
             var generation = _generation;
-            var loaded = await import.Load(url, settings);
-            Abandoned(generation, import, null);
-            if (!loaded) {
+            GameObject template = null;
+            try {
+                if (!await import.Load(url, settings)) throw new Exception($"could not load the model at {url}");
+                CheckModelGeneration(generation);
+                template = NewModelTemplate();
+                if (!await import.InstantiateMainSceneAsync(template.transform)) {
+                    throw new Exception($"could not instantiate the model at {url}");
+                }
+                var model = await PrepareModel(template, defer, generation);
+                model.import = import;
+                var id = ++_next;
+                _models.Add(id, model);
+                return id;
+            } catch {
+                if (template != null) Kill(template);
                 import.Dispose();
-                throw new Exception($"could not load the model at {url}");
+                throw;
             }
+        }
+
+        static GameObject NewModelTemplate() {
             var template = new GameObject("model");
             template.SetActive(false);
             template.transform.SetParent(Root, false);
-            var instantiated = await import.InstantiateMainSceneAsync(template.transform);
-            Abandoned(generation, import, template);
-            if (!instantiated) {
-                Kill(template);
-                import.Dispose();
-                throw new Exception($"could not instantiate the model at {url}");
-            }
-            Mark(template);
+            return template;
+        }
 
+        static async Task<Model> PrepareModel(GameObject template, IDeferAgent defer, int generation) {
+            CheckModelGeneration(generation);
+            Mark(template);
             var clips = new List<string>();
             var anim = template.GetComponentInChildren<Animation>(true);
             if (anim != null) {
@@ -316,18 +328,16 @@ namespace OneJS.Models {
                 prep = new SkinPrep();
                 foreach (var _ in SkinSteps(template, anim, prep)) {
                     await budgeted.BreakPoint();
-                    Abandoned(generation, import, template);
+                    CheckModelGeneration(generation);
                 }
             } else {
                 prep = PrepareSkins(template, anim);
             }
 
-            var id = ++_next;
-            _models[id] = new Model {
-                import = import, template = template, bounds = MeasureBounds(template, prep.drawn), clips = clips.ToArray(),
+            return new Model {
+                template = template, bounds = MeasureBounds(template, prep.drawn), clips = clips.ToArray(),
                 colored = VertexColored(template), skinSpaces = prep.spaces,
             };
-            return id;
         }
 
         /// <summary>
@@ -350,7 +360,7 @@ namespace OneJS.Models {
                     if (source == null || source.shader != ModelMaterialGenerator.ModelShader) continue;
                     copies ??= new Dictionary<Material, Material>();
                     if (!copies.TryGetValue(source, out var copy)) {
-                        copy = new Material(source) { name = source.name + " (vertex colours)" };
+                        copy = new Material(source) { name = source.name };
                         copy.EnableKeyword("_VERTEX_COLOR");
                         copies[source] = copy;
                     }
@@ -361,13 +371,9 @@ namespace OneJS.Models {
             return copies == null ? null : new List<Material>(copies.Values);
         }
 
-        // Pressing Play, or a hot reload, disposes the scene while a load may still be running; what
-        // the load made after that would outlive the scene, so it is destroyed and the load cancelled.
-        static void Abandoned(int generation, GltfImport import, GameObject template) {
-            if (generation == _generation) return;
-            if (template != null) Kill(template);
-            import.Dispose();
-            throw new OperationCanceledException("the scene was disposed while the model loaded");
+        // A load can resume after the scene it started in was disposed.
+        static void CheckModelGeneration(int generation) {
+            if (generation != _generation) throw new OperationCanceledException("the scene was disposed while the model loaded");
         }
 
         /// <summary>
@@ -395,6 +401,7 @@ namespace OneJS.Models {
             if (m.colored != null) foreach (var copy in m.colored) Kill(copy);
             m.colored = null;
             FreeSkinMaterials(m);
+            m.releasePack?.Invoke();
             if (m.built != null) {
                 WantDepth(m.built, false);
                 StopFlipbook(m.built);
@@ -1154,6 +1161,9 @@ namespace OneJS.Models {
             StopWaterline();
             foreach (var m in _models.Values) Free(m);
             _models.Clear();
+#if ONEJS_ASSETBUNDLE
+            ReleasePackTextures();
+#endif
             _lights.Clear();
             if (_root != null) Kill(_root.gameObject);
             _root = null;

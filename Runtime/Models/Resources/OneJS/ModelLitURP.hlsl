@@ -105,6 +105,7 @@ CBUFFER_START(UnityPerMaterial)
         // A model's shine (ModelBridge.Shine.cs): add's strength in x, multiply's in y, 0 and 0
         // everywhere else, which reads neither picture.
         float4 _Shine;
+        half4 _AmbientTint;
         // Detail tiling in xy and flow in zw, both independent of the base texture.
         float4 _DetailUV;
     #endif

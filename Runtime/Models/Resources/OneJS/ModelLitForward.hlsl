@@ -315,9 +315,14 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
     #ifdef _ADDITIONAL_LIGHTS_VERTEX
         d.vertexLighting = i.vertexLight;
     #endif
-    d.bakedGI = MODEL_ACTOR_LIGHTMAP_ST.x > 0
-        ? BakedLight(i.lightmapUVRange.xy)
-        : SampleSH(d.normalWS);
+    if (MODEL_ACTOR_LIGHTMAP_ST.x > 0) {
+        d.bakedGI = BakedLight(i.lightmapUVRange.xy);
+    } else {
+        d.bakedGI = SampleSH(d.normalWS);
+        #ifndef MODEL_SPLAT
+            d.bakedGI *= _AmbientTint.rgb;
+        #endif
+    }
     d.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
     d.shadowMask = half4(1, 1, 1, 1);
 

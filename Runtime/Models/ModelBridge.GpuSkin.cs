@@ -77,6 +77,7 @@ namespace OneJS.Models {
             public MeshRenderer renderer;
             public Transform[] bones;
             public int offset;
+            public int run;
         }
 
         /// <summary>
@@ -88,6 +89,7 @@ namespace OneJS.Models {
             public Transform[] bones;
             public List<Matrix4x4> bindposes;
             public int offset;
+            public bool wanted;
         }
 
         /// <summary>
@@ -98,6 +100,7 @@ namespace OneJS.Models {
         internal sealed class SkinLayout {
             public int joints;
             public int[] offsets;
+            public int[] runOf;
             public Mesh[] meshes;
             public JointRun[] runs;
         }
@@ -202,7 +205,7 @@ namespace OneJS.Models {
                 }
             }
 
-            var layout = new SkinLayout { offsets = new int[n], meshes = new Mesh[n], runs = runs.ToArray() };
+            var layout = new SkinLayout { offsets = new int[n], runOf = new int[n], meshes = new Mesh[n], runs = runs.ToArray() };
             foreach (var run in runs) {
                 run.offset = layout.joints;
                 run.byJoint = null;
@@ -210,6 +213,7 @@ namespace OneJS.Models {
             }
             for (int i = 0; i < n; i++) {
                 var map = maps[i];
+                layout.runOf[i] = runs.IndexOf(runOf[i]);
                 bool inOrder = true;
                 for (int j = 1; j < map.Length && inOrder; j++) inOrder = map[j] == map[0] + j;
                 if (inOrder) {
@@ -296,7 +300,7 @@ namespace OneJS.Models {
                 r.renderingLayerMask = layers;
                 r.enabled = enabled;
                 r.localBounds = m.skinSpaces[i];
-                made[i] = new GpuSkin { renderer = r, bones = bonesOf[i], offset = layout.offsets[i] };
+                made[i] = new GpuSkin { renderer = r, bones = bonesOf[i], offset = layout.offsets[i], run = layout.runOf[i] };
             }
             return (made, written, layout.joints);
         }
@@ -308,7 +312,7 @@ namespace OneJS.Models {
             for (int i = 0; i < sources.Length; i++) {
                 var source = sources[i];
                 if (!m.skinMaterials.TryGetValue(source, out var held)) {
-                    var copy = new Material(source) { name = source.name + " (skinned on the graphics card)" };
+                    var copy = new Material(source) { name = source.name };
                     copy.EnableKeyword(SkinKeyword);
                     held = new SkinMaterial { copy = copy, crc = source.ComputeCRC() };
                     m.skinMaterials[source] = held;
@@ -469,25 +473,46 @@ namespace OneJS.Models {
             return moved;
         }
 
-        // Each joint of the actor's range as a 3x4 matrix from its renderers' space to the same
-        // space posed: the renderer's inverse, the joint, and the joint's bind pose. A hidden
-        // part's too, so it is posed when it is shown again.
-        static void WritePose(Actor a) {
-            foreach (var s in a.gpuWritten) {
-                if (s.space == null) continue;
-                var toSpace = s.space.worldToLocalMatrix;
-                int t = (a.gpuBase + s.offset) * 3;
-                for (int j = 0; j < s.bones.Length; j++, t += 3) {
-                    var bone = s.bones[j];
-                    var m = bone != null ? toSpace * bone.localToWorldMatrix * s.bindposes[j] : Matrix4x4.identity;
-                    _palette[t] = new Vector4(m.m00, m.m01, m.m02, m.m03);
-                    _palette[t + 1] = new Vector4(m.m10, m.m11, m.m12, m.m13);
-                    _palette[t + 2] = new Vector4(m.m20, m.m21, m.m22, m.m23);
-                }
-                JointsWritten += s.bones.Length;
+        // A newly shown part needs the current pose even if the clip is paused: the joints it reads.
+        static void RefreshGpuSkin(Actor a, Renderer renderer) {
+            foreach (var skin in a.gpuSkins) {
+                if (skin.renderer != renderer) continue;
+                WriteJoints(a, a.gpuWritten[skin.run]);
+                return;
             }
+        }
+
+        // The joints a shown part reads. A run only hidden parts read is left until one is shown
+        // (RefreshGpuSkin).
+        static void WritePose(Actor a) {
+            bool wrote = false;
+            foreach (var run in a.gpuWritten) run.wanted = false;
+            foreach (var s in a.gpuSkins) {
+                if (s.renderer != null && s.renderer.enabled) a.gpuWritten[s.run].wanted = true;
+            }
+            foreach (var run in a.gpuWritten) {
+                if (!run.wanted) continue;
+                WriteJoints(a, run);
+                wrote = true;
+            }
+            if (wrote) PosesWritten++;
+        }
+
+        // Each joint of a run as a 3x4 matrix from its renderers' space to the same space posed:
+        // the renderer's inverse, the joint, and the joint's bind pose.
+        static void WriteJoints(Actor a, GpuJoints run) {
+            if (run.space == null) return;
+            var toSpace = run.space.worldToLocalMatrix;
+            int t = (a.gpuBase + run.offset) * 3;
+            for (int j = 0; j < run.bones.Length; j++, t += 3) {
+                var bone = run.bones[j];
+                var m = bone != null ? toSpace * bone.localToWorldMatrix * run.bindposes[j] : Matrix4x4.identity;
+                _palette[t] = new Vector4(m.m00, m.m01, m.m02, m.m03);
+                _palette[t + 1] = new Vector4(m.m10, m.m11, m.m12, m.m13);
+                _palette[t + 2] = new Vector4(m.m20, m.m21, m.m22, m.m23);
+            }
+            JointsWritten += run.bones.Length;
             _paletteChanged = true;
-            PosesWritten++;
         }
     }
 }
