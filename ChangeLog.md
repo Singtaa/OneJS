@@ -1,3 +1,7 @@
+# Unreleased
+
+- Unlit additive and premultiplied meshes can scroll and multiply two pictures in URP
+
 # [2026-12-16] v3.9.21
 
 Styles animated from JavaScript every frame make far less garbage: a HUD animating 16 popups through React state went from about 81 KB to 8 KB a frame. The transforms part needs onejs-elements 0.1.1, which a fresh `npm install` picks up.

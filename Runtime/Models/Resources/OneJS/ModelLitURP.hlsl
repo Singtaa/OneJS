@@ -32,7 +32,7 @@ TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
     TEXTURE2D(_NormalMap); SAMPLER(sampler_NormalMap);
     TEXTURE2D(_OcclusionMap); SAMPLER(sampler_OcclusionMap);
     TEXTURE2D(_EmissionMap); SAMPLER(sampler_EmissionMap);
-    // A flipbook's next frame (ModelBridge.Flipbook.cs), read with the base map's sampler.
+    // A flipbook's next frame or a mesh's detail, read with the base map's sampler.
     TEXTURE2D(_FrameNext);
 #endif
 
@@ -99,13 +99,14 @@ CBUFFER_START(UnityPerMaterial)
         float4 _LeafEdge;
         // 1 where a loaded model has a colour mask (_PaintMask), 0 everywhere else, which never reads it.
         half _Painted;
-        // A mesh model's flipbook (ModelBridge.Flipbook.cs): x 1 where it plays, y how far the clock
-        // is from the frame in _BaseMap to the one in _FrameNext, 0 to 1. x 0 everywhere else, which
-        // never reads _FrameNext.
+        // x selects how to combine _FrameNext with the base picture. 1 cross-fades by y,
+        // -1 multiplies, 0 skips the read. zw is the base flow in UVs per scene second.
         float4 _Flipbook;
         // A model's shine (ModelBridge.Shine.cs): add's strength in x, multiply's in y, 0 and 0
-        // everywhere else, which reads neither picture. Last, so no earlier layout moves.
+        // everywhere else, which reads neither picture.
         float4 _Shine;
+        // Detail tiling in xy and flow in zw, both independent of the base texture.
+        float4 _DetailUV;
     #endif
 CBUFFER_END
 

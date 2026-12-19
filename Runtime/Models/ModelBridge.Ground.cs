@@ -18,6 +18,7 @@ namespace OneJS.Models {
     /// </summary>
     public static partial class ModelBridge {
         static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        static readonly int DetailUVId = Shader.PropertyToID("_DetailUV");
         static readonly int HeightBlendId = Shader.PropertyToID("_HeightBlend");
         static readonly int SplatTriplanarId = Shader.PropertyToID("_SplatTriplanar");
         static readonly int SplatFarId = Shader.PropertyToID("_SplatFar");
@@ -59,6 +60,7 @@ namespace OneJS.Models {
 
             // A texture given takes the place of a flipbook, as a flipbook takes a texture's.
             StopFlipbook(b);
+            ClearFlow(b);
             var copy = texture == null ? null : TakeGroundCopy(texture);
             ReleaseGroundCopy(b.texture);
             b.texture = copy;
@@ -73,6 +75,40 @@ namespace OneJS.Models {
                 material.mainTextureScale = new Vector2(tileU, tileV);
             }
             return "";
+        }
+
+        /// <summary>
+        /// Slides an unlit additive or premultiplied mesh's picture and optionally multiplies it
+        /// by another. Both flows are UVs per scene second before tiling. The base offset comes
+        /// after tiling. A new base picture or flipbook replaces this whole look.
+        /// </summary>
+        public static string SetMeshFlow(int model, float offsetU, float offsetV, float flowU, float flowV,
+            Texture detail, float tileU, float tileV, float detailU, float detailV) {
+            if (!Look(model, out var m, out var problem)) return problem;
+            var b = m.built;
+            if (BuiltInPipeline) return "texture flow needs URP";
+            if (!b.unlit || !b.Blended || b.texture == null) return "texture flow needs one texture on an unlit additive or premultiplied mesh";
+            if (!Finite(offsetU) || !Finite(offsetV) || !Finite(flowU) || !Finite(flowV) || !Finite(detailU) || !Finite(detailV))
+                return "offset and flow need finite UV pairs";
+            problem = Tiling(tileU, tileV) ?? (detail != null ? Pixels(detail, "the detail picture") : null);
+            if (problem != null) return problem;
+
+            var copy = detail == null ? null : TakeGroundCopy(detail);
+            ReleaseGroundCopy(b.detail);
+            b.detail = copy;
+            b.material.SetTextureOffset(BaseMapId, new Vector2(offsetU, offsetV));
+            b.material.SetTexture(FrameNextId, copy);
+            b.material.SetVector(FlipbookId, new Vector4(copy == null ? 0 : -1, 0, flowU, flowV));
+            b.material.SetVector(DetailUVId, new Vector4(tileU, tileV, detailU, detailV));
+            return "";
+        }
+
+        static void ClearFlow(BuiltMesh b) {
+            if (b.texture == null || ModelMaterialGenerator.ModelShader == null) return;
+            ReleaseGroundCopy(b.detail);
+            b.detail = null;
+            b.material.SetTexture(FrameNextId, null);
+            b.material.SetVector(FlipbookId, Vector4.zero);
         }
 
         /// <summary>

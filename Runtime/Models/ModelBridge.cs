@@ -130,6 +130,8 @@ namespace OneJS.Models {
             public PositionSwayLayers[] positionSwayLayers = Array.Empty<PositionSwayLayers>();
             // The ground copy its base map draws (ModelBridge.Ground.cs), shared with every model given the same picture.
             public RenderTexture texture;
+            // A second ground copy multiplied into the first, in the flipbook's next-frame slot.
+            public RenderTexture detail;
             // A splat's layers' copies, and its weights, layerCount a vertex padded to four, which go
             // in the colour stream beside the colours: a mesh has four streams, and a splat with
             // uvs and colours would need a fifth.
@@ -396,6 +398,8 @@ namespace OneJS.Models {
             if (m.built != null) {
                 WantDepth(m.built, false);
                 StopFlipbook(m.built);
+                ReleaseGroundCopy(m.built.detail);
+                m.built.detail = null;
                 ReleaseNormalCopy(m.built.normalMap);
                 m.built.normalMap = null;
                 ReleaseGroundCopy(m.built.texture);

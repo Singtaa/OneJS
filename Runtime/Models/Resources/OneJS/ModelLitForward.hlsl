@@ -172,6 +172,15 @@ struct Varyings {
     MODEL_COPY_VARYING
 };
 
+// Scroll only the offset. Wrapping the entire UV before interpolation would break tiled meshes.
+float4 BaseTransform() {
+    float4 st = _BaseMap_ST;
+    #ifndef MODEL_SPLAT
+        st.zw += frac(_Flipbook.zw * _OjWindClock.x * st.xy);
+    #endif
+    return st;
+}
+
 Varyings Vert(Attributes v) {
     Varyings o = (Varyings)0;
     UNITY_SETUP_INSTANCE_ID(v);
@@ -187,7 +196,8 @@ Varyings Vert(Attributes v) {
     o.positionWS = positionWS;
     o.normalWS = n.normalWS;
     o.tangentWS = half4(n.tangentWS, v.tangentOS.w * ModelOddNegativeScale());
-    o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
+    float4 st = BaseTransform();
+    o.uv = v.uv * st.xy + st.zw;
     o.lightmapUVRange = float4(ModelLightmapUV(v.lightmapUV, MODEL_ACTOR_LIGHTMAP_ST), range);
     o.positionOS = v.positionOS.xyz;
     #ifdef _VERTEX_COLOR
@@ -224,9 +234,12 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
         half4 base = half4(mixed, 1) * _BaseColor;
     #else
         half4 picture = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
-        // A flipbook cross-fades into its next frame. A material value, so every pixel of a draw
-        // takes the same way, and a mesh without one reads one picture as before.
-        if (_Flipbook.x > 0.5) picture = lerp(picture, SAMPLE_TEXTURE2D(_FrameNext, sampler_BaseMap, i.uv), (half)_Flipbook.y);
+        // One extra read for a flipbook or detail, none otherwise. Uniform across the draw.
+        if (_Flipbook.x != 0) {
+            float2 uv = _Flipbook.x > 0 ? i.uv : ModelNormalUV(i.uv, BaseTransform(), _DetailUV, _DetailUV.zw, _OjWindClock.x);
+            half4 next = SAMPLE_TEXTURE2D(_FrameNext, sampler_BaseMap, uv);
+            picture = _Flipbook.x > 0 ? lerp(picture, next, (half)_Flipbook.y) : picture * next;
+        }
         half4 base = picture * _BaseColor;
     #endif
     #ifdef _VERTEX_COLOR

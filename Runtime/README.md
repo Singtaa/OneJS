@@ -74,7 +74,7 @@ For WebGL details, see `../Plugins/WebGL/README.md`; for the native libraries, `
 | `Models/ModelBridge.GpuSkin.cs` | Skinning on the graphics card: an actor's skins made MeshRenderers at spawn that ModelLit's `_OJ_SKIN` variant poses from a joint palette texture, one range an actor whatever its parts, written only when a seen actor's pose moved |
 | `Models/ModelBridge.Look.cs` | How a mesh model draws besides its colours: cut out by its alpha, both sides, unlit, blended (added or premultiplied), and swayed by the scene's wind |
 | `Models/ModelBridge.ActorLight.cs` | An actor's own light, an ambient and one directional light held as its SH, in place of the scene's ambient, probes and baked light |
-| `Models/ModelBridge.Ground.cs` | Pictures on a mesh model: one texture tiled on ModelLit, or up to four painted by weights a vertex on GroundLit, from the bridge's own repeating, mip-mapped copies |
+| `Models/ModelBridge.Ground.cs` | Tiled mesh pictures on ModelLit or up to four weighted layers on GroundLit. On unlit additive and premultiplied URP meshes, `SetMeshFlow` offsets and scrolls the base and optionally multiplies it by a detail picture with independent tiling and flow. Both use the scene clock and shared mipmapped copies. Detail uses the flipbook's next-frame slot. |
 | `Models/ModelBridge.SunShadows.cs` | The sun's shadow distance, cascades, softness and resolution, from a cart |
 | `Models/URP/UrpSunShadows.cs` | The sun's shadow settings on URP's asset and light, kept and put back with the scene (its own assembly, `OneJS.Runtime.Models.URP`, compiled only where URP is installed) |
 | `Models/URP/UrpSceneDepth.cs` | scene.depth's render graph pass on URP: the scene camera's depth texture to metres along each ray, enqueued only while read |

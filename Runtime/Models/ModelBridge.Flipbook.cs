@@ -41,6 +41,7 @@ namespace OneJS.Models {
             if (problem != null) return problem;
 
             StopFlipbook(b);
+            ClearFlow(b);
             ReleaseGroundCopy(b.texture);
             b.texture = null;
             b.frames = new RenderTexture[count];

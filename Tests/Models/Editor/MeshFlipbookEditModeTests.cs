@@ -113,6 +113,65 @@ namespace OneJS.Tests.Models {
             Assert.That(ModelBridge.FlipbookCount, Is.EqualTo(0), "unloaded, it plays no more");
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DetailMultipliesThePicture_AtItsOwnTilingAndSpeed(bool premultiplied) {
+            int sheet = Sheet();
+            Assert.That(ModelBridge.SetMeshUnlit(sheet), Is.Empty);
+            Assert.That(premultiplied ? ModelBridge.SetMeshPremultiplied(sheet, false) : ModelBridge.SetMeshAdditive(sheet), Is.Empty);
+            // At the centre (u near 0.5), the base reads yellow, cyan, yellow.
+            // The detail reads magenta, magenta, cyan. Their product is red, blue, green.
+            var mask = new Texture2D(16, 4);
+            var detail = new Texture2D(16, 4);
+            try {
+                for (int y = 0; y < 4; y++) for (int x = 0; x < 16; x++) {
+                    mask.SetPixel(x, y, x < 8 ? new Color(1, 1, 0) : Color.cyan);
+                    detail.SetPixel(x, y, x < 8 ? Color.magenta : Color.cyan);
+                }
+                mask.Apply();
+                detail.Apply();
+                Assert.That(ModelBridge.SetMeshTexture(sheet, mask, 2, 1), Is.Empty);
+                Assert.That(ModelBridge.SetMeshFlow(sheet, 0.25f, 0, 0.5f, 0, detail, 0.75f, 1, -0.65f, 0), Is.Empty);
+                ModelBridge.SetWindClock(0);
+                var first = Middle(sheet);
+                Assert.That(first.r, Is.GreaterThan(0.9f));
+                Assert.That(first.g, Is.LessThan(0.1f));
+                ModelBridge.SetWindClock(0.5f);
+                var middle = Middle(sheet);
+                Assert.That(middle.b, Is.GreaterThan(0.9f));
+                Assert.That(middle.g, Is.LessThan(0.1f));
+                ModelBridge.SetWindClock(1);
+                var last = Middle(sheet);
+                Assert.That(last.g, Is.GreaterThan(0.9f));
+                Assert.That(last.r, Is.LessThan(0.1f));
+            } finally {
+                Object.DestroyImmediate(mask);
+                Object.DestroyImmediate(detail);
+            }
+        }
+
+        [Test]
+        public void DetailSharesCopies_AndYieldsItsSlotToAFlipbook() {
+            int sheet = Sheet();
+            Assert.That(ModelBridge.SetMeshTexture(sheet, _red, 1, 1), Is.Empty);
+            string Flow(Texture t) => ModelBridge.SetMeshFlow(sheet, 0, 0, 1, 0, t, 1, 1, 0, 1);
+            Assert.That(Flow(_blue), Does.Contain("unlit"));
+            Assert.That(ModelBridge.SetMeshUnlit(sheet), Is.Empty);
+            Assert.That(Flow(_blue), Does.Contain("premultiplied"));
+            Assert.That(ModelBridge.SetMeshAdditive(sheet), Is.Empty);
+            Assert.That(Flow(_red), Is.Empty);
+            Assert.That(ModelBridge.GroundCopyCount, Is.EqualTo(1));
+            Assert.That(Flow(_blue), Is.Empty);
+            Assert.That(ModelBridge.GroundCopyCount, Is.EqualTo(2));
+            Assert.That(ModelBridge.SetMeshFlipbook(sheet, 2, 2, 1, 1), Is.Empty);
+            Assert.That(ModelBridge.GroundCopyCount, Is.Zero);
+            Assert.That(Flow(_blue), Does.Contain("one texture"));
+            Assert.That(ModelBridge.SetMeshTexture(sheet, _red, 1, 1), Is.Empty);
+            Assert.That(Flow(_blue), Is.Empty);
+            Assert.That(ModelBridge.Unload(sheet), Is.True);
+            Assert.That(ModelBridge.GroundCopyCount, Is.Zero);
+        }
+
         [Test]
         public void IsRefused_WhereItCannotBe() {
             int sheet = Sheet();
