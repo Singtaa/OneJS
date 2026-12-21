@@ -56,10 +56,19 @@ namespace OneJS.Tests.Editor {
                 .GetValue(null);
             Assert.IsNotNull(_assetSources, "JSRunnerBuildProcessor._assetSources was not found via reflection.");
             _assetSources.Clear();
+            ShippedBundles().Clear();
+        }
+
+        static IDictionary ShippedBundles() {
+            var field = typeof(JSRunnerBuildProcessor).GetField("_shippedBundles", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(field, "JSRunnerBuildProcessor._shippedBundles was not found via reflection.");
+            return (IDictionary)field.GetValue(null);
         }
 
         [TearDown]
         public void TearDown() {
+            // Static, like _assetSources: a bundle recorded here must not decide another fixture's build.
+            ShippedBundles().Clear();
             // Cleanup test directory
             if (Directory.Exists(_testBasePath)) {
                 try {
@@ -515,6 +524,62 @@ namespace OneJS.Tests.Editor {
             var e = Assert.Throws<BuildFailedException>(() => InvokeCommitAssets(Dest));
             StringAssert.Contains("@hud/map.jpg", e.Message);
             StringAssert.Contains("install the same version", e.Message);
+        }
+
+        void InvokeRecordBundle(string workingDir, string bundlePath) {
+            var record = typeof(JSRunnerBuildProcessor).GetMethod(
+                "RecordShippedBundle", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(record, "JSRunnerBuildProcessor.RecordShippedBundle(string, string) was not found via reflection.");
+            record.Invoke(null, new object[] { workingDir, bundlePath });
+        }
+
+        string Bundle(string name, string text) {
+            var path = Path.Combine(_testBasePath, name + ".app.js.txt");
+            File.WriteAllText(path, text);
+            return path;
+        }
+
+        /// <summary>
+        /// A package's namespace ships only when the app's bundle names it. The OneJS
+        /// template installed ojplay, so every player carried its 6 MB of WebAssembly
+        /// whether the app imported oj or not; ojplay fetches it from one literal,
+        /// "@ojplay/wasm/", which an app that reaches it has in its bundle.
+        /// </summary>
+        [Test]
+        public void CommitAssets_PackageNamespace_ShipsOnlyWhenTheBundleNamesIt() {
+            Write(Modules("app"), Path.Combine("hud", "assets", "@hud", "map.jpg"), "map");
+            Write(Modules("app"), Path.Combine("ojplay", "assets", "@ojplay", "wasm", "rapier3d.wasm"), "wasm");
+            InvokeRecord(App("app"), "App");
+            InvokeRecordBundle(App("app"), Bundle("app", "var a = loadImage(\"@hud/map.jpg\");"));
+
+            InvokeCommitAssets(Dest);
+
+            Assert.IsTrue(File.Exists(Path.Combine(Dest, "@hud", "map.jpg")), "a namespace the bundle names did not ship");
+            Assert.IsFalse(Directory.Exists(Path.Combine(Dest, "@ojplay")), "a namespace no bundle names shipped");
+        }
+
+        /// <summary>
+        /// One app folder can have several runners, each with its own bundle; a
+        /// namespace any of them names ships. A runner whose bundle cannot be read
+        /// makes the app ship every namespace, since what it loads is unknown.
+        /// </summary>
+        [Test]
+        public void CommitAssets_PackageNamespace_AnyRunnersBundleKeepsIt_AndAnUnreadableOneKeepsAll() {
+            Write(Modules("app"), Path.Combine("hud", "assets", "@hud", "map.jpg"), "map");
+            Write(Modules("app"), Path.Combine("ojplay", "assets", "@ojplay", "wasm", "rapier3d.wasm"), "wasm");
+            InvokeRecord(App("app"), "App");
+            InvokeRecordBundle(App("app"), Bundle("a", "no assets here"));
+            InvokeRecordBundle(App("app"), Bundle("b", "fetch(`${s}/onejs/assets/@ojplay/wasm/${f}`)"));
+
+            InvokeCommitAssets(Dest);
+
+            Assert.IsTrue(File.Exists(Path.Combine(Dest, "@ojplay", "wasm", "rapier3d.wasm")), "the second runner's namespace did not ship");
+            Assert.IsFalse(Directory.Exists(Path.Combine(Dest, "@hud")), "a namespace neither bundle names shipped");
+
+            InvokeRecordBundle(App("app"), Path.Combine(_testBasePath, "missing.app.js.txt"));
+            InvokeCommitAssets(Dest);
+
+            Assert.IsTrue(File.Exists(Path.Combine(Dest, "@hud", "map.jpg")), "an unreadable bundle did not make the app ship every namespace");
         }
 
     }
