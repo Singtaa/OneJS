@@ -75,7 +75,7 @@ namespace OneJS.Editor {
             new List<(string srcDir, string runnerName, bool fromScene)>();
 
         /// <summary>
-        /// The bundle each recorded app's runners ship, by the app's assets folder (full
+        /// The bundle and preloads each recorded app's runners ship, by the app's assets folder (full
         /// path, as in _assetSources). One folder can have several runners and so several
         /// bundles. An app with none recorded ships every package namespace, as before.
         /// </summary>
@@ -616,6 +616,13 @@ namespace OneJS.Editor {
             if (string.IsNullOrEmpty(workingDir)) return;
             RecordAssetSource(workingDir, runner.gameObject.name, fromScene);
             RecordShippedBundle(workingDir, ShippedBundlePath(runner));
+            // A preload runs in the player before the bundle, so a namespace it names ships
+            // too. One with no file in the project records null: its text cannot be read.
+            if (runner.Preloads != null) {
+                foreach (var preload in runner.Preloads) {
+                    if (preload != null) RecordShippedBundle(workingDir, ProjectFilePath(preload));
+                }
+            }
         }
 
         /// <summary>
@@ -625,12 +632,17 @@ namespace OneJS.Editor {
         /// </summary>
         static string ShippedBundlePath(JSRunner runner) {
             if (runner.BundleAsset != null) {
-                var assetPath = AssetDatabase.GetAssetPath(runner.BundleAsset);
-                if (!string.IsNullOrEmpty(assetPath)) {
-                    return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Application.dataPath), assetPath));
-                }
+                var path = ProjectFilePath(runner.BundleAsset);
+                if (path != null) return path;
             }
             return runner.EntryFileFullPath;
+        }
+
+        /// <summary>The full path of an asset's file in the project, or null when it has none.</summary>
+        static string ProjectFilePath(UnityEngine.Object asset) {
+            var assetPath = AssetDatabase.GetAssetPath(asset);
+            if (string.IsNullOrEmpty(assetPath)) return null;
+            return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Application.dataPath), assetPath));
         }
 
         /// <summary>
