@@ -569,7 +569,10 @@ namespace OneJS.Editor {
                 // The player packs the imported assets, not the files, so the build imports them
                 // before it reads them, as an app's production bundle is.
                 AssetDatabase.ImportAsset(bundleAsset, ImportAssetOptions.ForceSynchronousImport);
-                if (File.Exists(Path.Combine(fullDir, "app.js.map.txt"))) AssetDatabase.ImportAsset(mapAsset, ImportAssetOptions.ForceSynchronousImport);
+                if (File.Exists(Path.Combine(fullDir, "app.js.map.txt"))) {
+                    PlayerBundle.TrimSourceMapFile(Path.Combine(fullDir, "app.js.map.txt"));
+                    AssetDatabase.ImportAsset(mapAsset, ImportAssetOptions.ForceSynchronousImport);
+                }
                 // The shader step that follows finds app.sl.json by scanning Assets.
                 if (File.Exists(Path.Combine(fullDir, "app.sl.json"))) AssetDatabase.ImportAsset(dir + "/app.sl.json", ImportAssetOptions.ForceSynchronousImport);
                 foreach (var (source, destination) in CartRunners.ReadFiles(cart, Path.Combine(fullDir, "files.json"))) {
