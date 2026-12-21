@@ -49,7 +49,7 @@ PlayMode (`Tests/*.cs`):
 | `QuickJSURLTests.cs` | `URL` and `URLSearchParams` |
 | `QuickJSBase64Tests.cs` | `atob`/`btoa` |
 | `UIToolkitJSPlaymodeTests.cs` | Element creation, properties, styles, hierarchy from JS |
-| `CustomElementPlaymodeTests.cs` | `registerElement`/`createComponent` end to end, using the prebuilt `TestCustomElement` fixture |
+| `CustomElementPlaymodeTests.cs` | `registerElement`/`createComponent` end to end, using the prebuilt `CustomElementFixture` |
 | `ControlAlignmentPlaymodeTests.cs` | Each control's visible part centred in its box, so an `align-items: center` row lines up |
 | `ThemeStatePlaymodeTests.cs` | The default theme's own values win in each control state (hover, pressed, focus, checked, disabled) on every Unity version, over the more specific rules of Unity's default theme it imports; a vertical slider's track and thumb |
 | `FontFromBytesTests.cs` | A font from a file's bytes (`Fonts.FromBytes`): glyphs drawn, one cached file per font, null for bytes that are not one; `fontFamily` and `unityFontDefinition` taking it, a name refused; `Release` the frame a font drew new glyphs leaving the next text updates clean |
