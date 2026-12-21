@@ -104,11 +104,22 @@ namespace OneJS.Models {
         static IEnumerable<object> SkinSteps(GameObject template, Animation anim, SkinPrep prep) {
             var skins = template.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             if (skins.Length == 0) yield break;
+            // One reach a space, not one a skin: a model's parts share a skeleton, so the parts
+            // kept in one space are measured together, each joint carrying the box round every
+            // part's vertices it holds. A villager is 147 parts on one skeleton: measured a part
+            // at a time, a pose cost 147 times the joints, 2.9 s a load (PrimoEden, 21 Dec 2026).
+            // A part's bounds are then its space's, which hold it and the parts beside it: never
+            // smaller than its own, so nothing is culled that is in view.
+            var reaches = new Dictionary<Transform, SkinReach>();
+            var owns = new Dictionary<Transform, SkinReach>();
             var reach = new SkinReach[skins.Length];
             var own = new SkinReach[skins.Length];
             for (int i = 0; i < skins.Length; i++) {
-                reach[i] = SkinReach.Of(skins[i], skins[i].rootBone != null ? skins[i].rootBone : skins[i].transform);
-                own[i] = SkinReach.Of(skins[i], skins[i].transform);
+                var boxes = JointBounds(skins[i]);
+                if (boxes != null) {
+                    reach[i] = SkinReach.Join(reaches, skins[i].rootBone != null ? skins[i].rootBone : skins[i].transform, skins[i], boxes);
+                    own[i] = SkinReach.Join(owns, OwnSpace(skins[i]), skins[i], boxes);
+                }
                 // Now, as the model stands, before its clips move the joints.
                 var drawn = DrawnBounds(skins[i]);
                 if (prep.drawn is Bounds sofar) {
@@ -117,34 +128,54 @@ namespace OneJS.Models {
                 } else prep.drawn = drawn;
                 yield return null;
             }
+            // A part's own reach is kept in its parent's space, shared with its siblings, and
+            // brought into its own space at the end: that holds while no clip moves the part's
+            // node, which is checked at every pose. A part a clip moves keeps a reach of its own,
+            // measured in a second pass.
+            var rests = new (Vector3 position, Quaternion rotation, Vector3 scale)[skins.Length];
+            for (int i = 0; i < skins.Length; i++) rests[i] = Local(skins[i].transform);
+            var moved = new bool[skins.Length];
 
             void Grow() {
-                for (int i = 0; i < reach.Length; i++) {
-                    reach[i]?.Grow();
-                    own[i]?.Grow();
-                }
+                foreach (var r in reaches.Values) r.Grow();
+                foreach (var r in owns.Values) r.Grow();
+                for (int i = 0; i < skins.Length; i++) if (!moved[i] && Local(skins[i].transform) != rests[i]) moved[i] = true;
             }
 
             Grow();
             if (anim != null) {
                 var transforms = template.GetComponentsInChildren<Transform>(true);
                 var rest = new (Vector3 position, Quaternion rotation, Vector3 scale)[transforms.Length];
-                for (int i = 0; i < transforms.Length; i++) rest[i] = (transforms[i].localPosition, transforms[i].localRotation, transforms[i].localScale);
-                foreach (AnimationState state in anim) {
-                    var clip = state.clip;
-                    if (clip == null) continue;
-                    int steps = Mathf.Clamp(Mathf.CeilToInt(clip.length * ReachRate), 1, ReachSamples);
-                    for (int k = 0; k <= steps; k++) {
-                        clip.SampleAnimation(anim.gameObject, clip.length * k / steps);
-                        Grow();
-                        yield return null;
+                for (int i = 0; i < transforms.Length; i++) rest[i] = Local(transforms[i]);
+                void Restore() {
+                    for (int i = 0; i < transforms.Length; i++) {
+                        transforms[i].localPosition = rest[i].position;
+                        transforms[i].localRotation = rest[i].rotation;
+                        transforms[i].localScale = rest[i].scale;
                     }
                 }
-                for (int i = 0; i < transforms.Length; i++) {
-                    transforms[i].localPosition = rest[i].position;
-                    transforms[i].localRotation = rest[i].rotation;
-                    transforms[i].localScale = rest[i].scale;
+                foreach (var _ in Poses(anim)) {
+                    Grow();
+                    yield return null;
                 }
+                Restore();
+                // The parts a clip moved: each measured on its own, in its own space, as before.
+                var alone = new SkinReach[skins.Length];
+                bool any = false;
+                for (int i = 0; i < skins.Length; i++) {
+                    if (!moved[i] || own[i] == null) continue;
+                    alone[i] = SkinReach.Of(skins[i], skins[i].transform);
+                    any |= alone[i] != null;
+                }
+                if (any) {
+                    foreach (var a in alone) a?.Grow();
+                    foreach (var _ in Poses(anim)) {
+                        foreach (var a in alone) a?.Grow();
+                        yield return null;
+                    }
+                    Restore();
+                }
+                for (int i = 0; i < skins.Length; i++) if (moved[i]) own[i] = alone[i];
                 anim.cullingType = AnimationCullingType.BasedOnRenderers;
             }
 
@@ -152,12 +183,36 @@ namespace OneJS.Models {
             for (int i = 0; i < skins.Length; i++) {
                 var skin = skins[i];
                 float morph = MorphReach(skin.sharedMesh);
-                skin.localBounds = Reached(reach[i], skin, morph);
+                skin.localBounds = Reached(reach[i], skin, morph, Matrix4x4.identity);
                 skin.updateWhenOffscreen = false;
-                spaces[i] = Reached(own[i], skin, morph);
+                // A shared own reach is in the parent's space: into the part's own, by its node's
+                // place under the parent.
+                var into = !moved[i] && own[i] != null && own[i].Space != skin.transform
+                    ? Matrix4x4.TRS(rests[i].position, rests[i].rotation, rests[i].scale).inverse
+                    : Matrix4x4.identity;
+                spaces[i] = Reached(own[i], skin, morph, into);
             }
             prep.spaces = spaces;
         }
+
+        // Each clip posed at its samples in turn: a pose a step.
+        static IEnumerable<object> Poses(Animation anim) {
+            foreach (AnimationState state in anim) {
+                var clip = state.clip;
+                if (clip == null) continue;
+                int steps = Mathf.Clamp(Mathf.CeilToInt(clip.length * ReachRate), 1, ReachSamples);
+                for (int k = 0; k <= steps; k++) {
+                    clip.SampleAnimation(anim.gameObject, clip.length * k / steps);
+                    yield return null;
+                }
+            }
+        }
+
+        static (Vector3, Quaternion, Vector3) Local(Transform t) => (t.localPosition, t.localRotation, t.localScale);
+
+        // Where a part's own reach is gathered: its parent's space, shared with its siblings, or
+        // its own where it has no parent.
+        static Transform OwnSpace(SkinnedMeshRenderer skin) => skin.transform.parent != null ? skin.transform.parent : skin.transform;
 
         /// <summary>
         /// Where a skin is drawn as its model stands, in world space: each vertex through the joints
@@ -223,8 +278,8 @@ namespace OneJS.Models {
         }
 
         // A reach with its margin, or the mesh's own bounds where no joint carries a vertex.
-        static Bounds Reached(SkinReach reach, SkinnedMeshRenderer skin, float morph) {
-            var b = reach != null && reach.Measured(out var reached) ? reached : (skin.sharedMesh != null ? skin.sharedMesh.bounds : new Bounds());
+        static Bounds Reached(SkinReach reach, SkinnedMeshRenderer skin, float morph, Matrix4x4 into) {
+            var b = reach != null && reach.Measured(out var reached) ? Transformed(reached, into) : (skin.sharedMesh != null ? skin.sharedMesh.bounds : new Bounds());
             b.Expand(b.size * (2 * ReachMargin) + Vector3.one * (2 * morph));
             return b;
         }
@@ -258,41 +313,69 @@ namespace OneJS.Models {
             return boxes;
         }
 
-        // Where a skin's joints carry the vertices they hold, gathered over the poses its clips are
-        // sampled in. What does not change between poses is read once: the joints, the space the
-        // bounds are kept in (the root bone's or the renderer's, as asked), and each joint's box as
-        // its eight corners in that joint's space.
+        // Where joints carry the vertices they hold, gathered over the poses the clips are sampled
+        // in, in one space (a root bone's, or a node's). One reach can gather several skins on the
+        // same joints: each joint's box is the box round every vertex it holds in any of them, in
+        // the joint's own space, which the bind poses put every skin's vertices in alike. What does
+        // not change between poses is read once, at the first: the joints, and each box as its
+        // eight corners.
         sealed class SkinReach {
             Transform _root;
-            Transform[] _joints; // one per box
-            Vector3[] _corners;  // eight per box
+            readonly List<Transform> _joints = new();
+            readonly List<Bounds> _boxes = new();
+            readonly Dictionary<Transform, int> _at = new();
+            Vector3[] _corners; // eight per joint, once the first pose is gathered
             Vector3 _min, _max;
             bool _any;
 
+            public Transform Space => _root;
+
+            // One skin's reach, alone in its space.
             public static SkinReach Of(SkinnedMeshRenderer skin, Transform space) {
                 var boxes = JointBounds(skin);
                 if (boxes == null) return null;
+                var reach = new SkinReach { _root = space };
+                reach.Add(skin, boxes);
+                return reach;
+            }
+
+            // The reach a space has in `reaches`, made the first time, with this skin's boxes
+            // joined to it. Before its first pose only.
+            public static SkinReach Join(Dictionary<Transform, SkinReach> reaches, Transform space, SkinnedMeshRenderer skin, Bounds?[] boxes) {
+                if (!reaches.TryGetValue(space, out var reach)) reaches[space] = reach = new SkinReach { _root = space };
+                reach.Add(skin, boxes);
+                return reach;
+            }
+
+            void Add(SkinnedMeshRenderer skin, Bounds?[] boxes) {
                 var bones = skin.bones;
-                var joints = new List<Transform>();
-                var corners = new List<Vector3>();
                 for (int j = 0; j < boxes.Length; j++) {
                     if (!(boxes[j] is Bounds box) || bones[j] == null) continue;
-                    joints.Add(bones[j]);
-                    Vector3 min = box.min, max = box.max;
-                    for (int c = 0; c < 8; c++) {
-                        corners.Add(new Vector3((c & 1) == 0 ? min.x : max.x, (c & 2) == 0 ? min.y : max.y, (c & 4) == 0 ? min.z : max.z));
+                    if (_at.TryGetValue(bones[j], out int at)) {
+                        var b = _boxes[at];
+                        b.Encapsulate(box);
+                        _boxes[at] = b;
+                    } else {
+                        _at[bones[j]] = _joints.Count;
+                        _joints.Add(bones[j]);
+                        _boxes.Add(box);
                     }
                 }
-                return new SkinReach {
-                    _root = space,
-                    _joints = joints.ToArray(), _corners = corners.ToArray(),
-                };
             }
 
             // Grows the reach by where the joints carry their boxes now.
             public void Grow() {
+                if (_corners == null) {
+                    _corners = new Vector3[_boxes.Count * 8];
+                    for (int j = 0; j < _boxes.Count; j++) {
+                        Vector3 min = _boxes[j].min, max = _boxes[j].max;
+                        for (int c = 0; c < 8; c++) {
+                            _corners[j * 8 + c] = new Vector3((c & 1) == 0 ? min.x : max.x, (c & 2) == 0 ? min.y : max.y, (c & 4) == 0 ? min.z : max.z);
+                        }
+                    }
+                }
                 var toRoot = _root.worldToLocalMatrix;
-                for (int j = 0, c = 0; j < _joints.Length; j++, c += 8) {
+                for (int j = 0, c = 0; j < _joints.Count; j++, c += 8) {
                     var m = toRoot * _joints[j].localToWorldMatrix;
                     for (int k = c; k < c + 8; k++) {
                         var p = m.MultiplyPoint3x4(_corners[k]);
