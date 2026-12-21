@@ -20,7 +20,8 @@ Plugins/
 │   └── x86_64/libquickjs_unity.so
 ├── WebGL/                           # WebGL browser bridge (see WebGL/README.md)
 │   ├── OneJSWebGL.jslib             # qjs_* over the browser's JS engine
-│   └── OneJSSLWeb.jslib             # compiles and draws shader language programs on Unity's device
+│   ├── OneJSSLWeb.jslib             # compiles and draws shader language programs on Unity's device
+│   └── OneJSSimPass.jslib           # sim passes: a game's WGSL particles stepped and drawn on Unity's device
 └── link.xml                         # IL2CPP preservation of the UI Toolkit internals OneJS reflects on
 ```
 

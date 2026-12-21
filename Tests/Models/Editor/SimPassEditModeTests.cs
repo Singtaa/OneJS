@@ -7,7 +7,7 @@ namespace OneJS.Tests.Models {
     /// <summary>
     /// ModelBridge's sim passes outside a WebGPU page: what they refuse, and that a pass made where
     /// it cannot run says why rather than throwing, so a game draws its fallback. What a pass does
-    /// on a graphics card is checked in a browser (Tools/sim-pass-check).
+    /// on a graphics card is checked in a WebGPU player.
     /// </summary>
     public class SimPassEditModeTests {
         const string Wgsl = "@compute @workgroup_size(64) fn simulate() {}";
