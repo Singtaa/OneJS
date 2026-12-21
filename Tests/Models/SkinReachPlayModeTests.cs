@@ -96,6 +96,80 @@ namespace OneJS.Tests.Models {
             ModelBridge.LoadBudget = 0;
         }
 
+        // A model's parts are measured once a space, not once a part: parts.glb's 41 parts sit on
+        // two joints that carry vertices, so a pose moves those two boxes' corners into each space
+        // the parts are kept in (root bones, and parents for their own spaces), not each part's.
+        // Measured a part at a time it moved 41 parts' boxes into two spaces each, 656 corners.
+        [UnityTest]
+        public IEnumerator ManyPartsOnOneSkeleton_CostOneReachASpace() {
+            long poses = ModelBridge.ReachPoses, corners = ModelBridge.ReachCorners;
+            int model = 0;
+            yield return Load("parts.glb", m => model = m);
+            poses = ModelBridge.ReachPoses - poses;
+            corners = ModelBridge.ReachCorners - corners;
+            Assert.That(poses, Is.GreaterThan(30), "Reach's poses were not gathered, so nothing was counted");
+            TestContext.WriteLine($"{corners / poses} corners a pose over {poses} poses");
+            const int joints = 2, mostSpaces = 6;
+            Assert.That(corners / poses, Is.LessThanOrEqualTo(8 * joints * mostSpaces), "the parts were measured one at a time");
+        }
+
+        // What is drawn never leaves the bounds it is culled by: every part of a model of many parts,
+        // at every pose of its clips sampled four times as often as the reach is, baked on the CPU,
+        // lies inside its renderer's fixed bounds, and on the graphics card inside its part's.
+        [UnityTest]
+        public IEnumerator ManyParts_StayInsideTheirBounds_AtEveryPose() {
+            foreach (var file in new[] { "parts.glb", "reach-parts.glb", "reach.glb" }) {
+                int model = 0;
+                yield return Load(file, m => model = m);
+                var cpu = ModelBridge.ActorObject(ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false));
+                var skins = cpu.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                Bounds[] onGpu = null;
+                if (GpuSkins()) {
+                    ModelBridge.GpuSkinning = true;
+                    var gpu = ModelBridge.ActorObject(ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false));
+                    ModelBridge.GpuSkinning = false;
+                    var drawn = gpu.GetComponentsInChildren<MeshRenderer>(true);
+                    if (drawn.Length == skins.Length) {
+                        onGpu = new Bounds[drawn.Length];
+                        for (int i = 0; i < drawn.Length; i++) onGpu[i] = drawn[i].localBounds;
+                    }
+                }
+                var anim = cpu.GetComponentInChildren<Animation>(true);
+                Assert.That(anim, Is.Not.Null, $"{file} has no clips");
+                var baked = new Mesh();
+                int checkedPoses = 0;
+                foreach (AnimationState state in anim) {
+                    var clip = state.clip;
+                    int steps = Mathf.CeilToInt(clip.length * ReachRate * 4);
+                    for (int k = 0; k <= steps; k++) {
+                        clip.SampleAnimation(anim.gameObject, clip.length * k / steps);
+                        checkedPoses++;
+                        for (int i = 0; i < skins.Length; i++) {
+                            var skin = skins[i];
+                            skin.BakeMesh(baked, true);
+                            var root = skin.rootBone != null ? skin.rootBone : skin.transform;
+                            var toRoot = root.worldToLocalMatrix * skin.transform.localToWorldMatrix;
+                            foreach (var v in baked.vertices) {
+                                var p = toRoot.MultiplyPoint3x4(v);
+                                if (!Inside(skin.localBounds, p)) Assert.Fail($"{file} {skin.name} culled by its root bone's bounds at {clip.name} {k}/{steps}: {p:F4} outside {skin.localBounds.min:F4}..{skin.localBounds.max:F4}");
+                                if (onGpu != null && !Inside(onGpu[i], v)) Assert.Fail($"{file} {skin.name} culled by its own bounds on the graphics card at {clip.name} {k}/{steps}: {v:F4} outside {onGpu[i].min:F4}..{onGpu[i].max:F4}");
+                            }
+                        }
+                    }
+                }
+                Object.Destroy(baked);
+                Assert.That(checkedPoses, Is.GreaterThan(100), $"{file}: too few poses checked");
+                ModelBridge.DisposeAll();
+            }
+        }
+
+        static bool GpuSkins() => UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null && SystemInfo.SupportsTextureFormat(TextureFormat.RGBAFloat);
+
+        static bool Inside(Bounds b, Vector3 p) {
+            b.Expand(1e-4f * Mathf.Max(1, b.size.magnitude));
+            return b.Contains(p);
+        }
+
         static void AssertMeasured(int model, int clips) {
             var go = ModelBridge.ActorObject(ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false));
             var skins = go.GetComponentsInChildren<SkinnedMeshRenderer>(true);

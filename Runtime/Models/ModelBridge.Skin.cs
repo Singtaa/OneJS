@@ -24,6 +24,11 @@ namespace OneJS.Models {
         // two clips, which no clip's own samples hold.
         const float ReachMargin = 0.1f;
 
+        // What measuring the skins' reach has cost since the scene began, for the tests: poses
+        // gathered, and joint box corners carried into a space.
+        internal static long ReachPoses { get; private set; }
+        internal static long ReachCorners { get; private set; }
+
         // The actors with a clip playing, and the frame their unseen clocks last ran in.
         static readonly HashSet<Actor> _clocked = new();
         static int _clockedFrame = -1;
@@ -137,6 +142,7 @@ namespace OneJS.Models {
             var moved = new bool[skins.Length];
 
             void Grow() {
+                ReachPoses++;
                 foreach (var r in reaches.Values) r.Grow();
                 foreach (var r in owns.Values) r.Grow();
                 for (int i = 0; i < skins.Length; i++) if (!moved[i] && Local(skins[i].transform) != rests[i]) moved[i] = true;
@@ -374,6 +380,7 @@ namespace OneJS.Models {
                         }
                     }
                 }
+                ReachCorners += _corners.Length;
                 var toRoot = _root.worldToLocalMatrix;
                 for (int j = 0, c = 0; j < _joints.Count; j++, c += 8) {
                     var m = toRoot * _joints[j].localToWorldMatrix;
