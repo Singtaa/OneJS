@@ -158,7 +158,10 @@ namespace OneJS.Models {
 #if UNITY_WEBGL && !UNITY_EDITOR
             int color = (int)(long)_sceneTexture.GetNativeTexturePtr();
             int depth = (int)(long)_sceneDepth.GetNativeTexturePtr();
-            float yDown = SystemInfo.graphicsUVStartsAtTop ? 1 : 0;
+            // Unity keeps a RenderTexture's picture bottom row first on every API (it flips its
+            // own projection where texture rows start at the top), so a pass's clip y = +1, which
+            // WebGPU puts on the first row, is the bottom of the picture: measured on WebGPU.
+            const float yDown = 0;
             foreach (var pass in _simPasses.Values) {
                 if (pass.error != "" || pass.web == 0) continue;
                 if (OneJS_SimPass_Draw(pass.web, color, depth, _sceneTexture.width, _sceneTexture.height, yDown, _camera.farClipPlane) < 0) Status(pass);

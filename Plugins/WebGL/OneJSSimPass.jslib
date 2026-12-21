@@ -81,7 +81,10 @@ var OneJSSimPassLibrary = {
                 { binding: 0, resource: { buffer: p.uni } },
                 { binding: 1, resource: { buffer: p.pool } },
             ] })
+            // Its errors are said once, from getCompilationInfo, not again as the device's uncaptured error.
+            dev.pushErrorScope("validation")
             var module = dev.createShaderModule({ code: p.wgsl, label: "sim " + p.id })
+            dev.popErrorScope()
             module.getCompilationInfo().then(function (info) {
                 var errs = info.messages.filter(function (m) { return m.type === "error" })
                 if (errs.length) {
