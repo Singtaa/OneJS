@@ -39,7 +39,9 @@ echo "=== Building quickjs_unity.dll ==="
 # libwinpthread-1.dll, which no Windows machine has and the package does not
 # ship, so Unity fails the load as "DllNotFoundException: quickjs_unity".
 # The check-plugin-deps.py guard exists to catch exactly this.
-$CC -shared -O2 \
+# -s strips: QuickJS's Makefile compiles with -g, and the DWARF it leaves was 4.2 MB
+# of a 5.4 MB DLL in every Windows player. check-plugin-deps.py refuses it too.
+$CC -shared -O2 -s \
     -I"$BUILD_DIR/quickjs" \
     -o "$BUILD_DIR/quickjs_unity.dll" \
     src/quickjs_unity.c \

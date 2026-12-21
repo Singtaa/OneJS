@@ -17,7 +17,12 @@ so it runs anywhere, on any host, against every platform's binary at once.
 
     python3 Auxiliary~/quickjs-unity/check-plugin-deps.py
 
-Exit code 0 if every dependency is allowed, 1 otherwise.
+It also refuses a Windows DLL that carries DWARF debug sections. MinGW keeps them
+unless the link strips, and through 3.9.21 they were 4.2 MB of the 5.4 MB DLL
+every Windows player ships; nothing loads them.
+
+Exit code 0 if every dependency is allowed and no DLL carries debug sections, 1
+otherwise. test_check_plugin_deps.py feeds it a PE with a debug section.
 """
 
 import re
@@ -96,6 +101,27 @@ def pe_imports(data):
             names.append(cstring(to_offset(name_rva)))
             entry += stride
     return names
+
+
+def pe_debug_sections(data):
+    """The (name, size) of every .debug_* section in a PE, long names resolved through
+    the COFF string table, where MinGW puts them as "/<offset>"."""
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("not a PE file")
+    nsec = struct.unpack_from("<H", data, pe + 6)[0]
+    symbols, nsym = struct.unpack_from("<II", data, pe + 12)
+    strings = symbols + 18 * nsym
+    header = pe + 24 + struct.unpack_from("<H", data, pe + 20)[0]
+    found = []
+    for i in range(nsec):
+        raw = data[header + 40 * i:header + 40 * i + 8].rstrip(b"\0").decode("ascii")
+        if raw.startswith("/") and symbols:
+            start = strings + int(raw[1:])
+            raw = data[start:data.index(b"\0", start)].decode("ascii")
+        if raw.startswith(".debug"):
+            found.append((raw, struct.unpack_from("<I", data, header + 40 * i + 16)[0]))
+    return found
 
 
 def elf_needed(data):
@@ -212,11 +238,17 @@ def main():
             failures.append(f"{relative}: missing")
             continue
         patterns = [re.compile(p + "$", re.IGNORECASE) for p in allowed]
+        data = path.read_bytes()
         try:
-            deps = dependencies(path, path.read_bytes())
+            deps = dependencies(path, data)
+            debug = pe_debug_sections(data) if path.suffix == ".dll" else []
         except Exception as error:  # a malformed binary is itself a failure
             failures.append(f"{relative}: could not read dependencies ({error})")
             continue
+        if debug:
+            failures.append(f"{relative}: carries {sum(size for _, size in debug)} bytes of debug sections "
+                            f"({', '.join(name for name, _ in debug)}); link with -s, as build-windows.sh does")
+            print(f"FAIL  {relative}: debug sections")
         checked += 1
         stray = sorted({d for d in deps if not any(p.match(d) for p in patterns)})
         if stray:
@@ -224,7 +256,7 @@ def main():
         print(f"{'FAIL' if stray else 'ok  '}  {relative}: {', '.join(sorted(set(deps))) or 'none'}")
 
     if failures:
-        print("\nEvery dependency has to be present on a clean end-user machine.")
+        print("\nEvery dependency has to be present on a clean end-user machine, and a DLL ships stripped.")
         print("Link the rest statically (see the -static note in build-windows.sh),")
         print("or add it to this script's allowlist with a reason.\n")
         for failure in failures:

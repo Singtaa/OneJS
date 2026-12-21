@@ -45,6 +45,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      - run: python3 Auxiliary~/quickjs-unity/test_check_plugin_deps.py
       - run: python3 Auxiliary~/quickjs-unity/check-plugin-deps.py
 
   # The WebGL jslib runs only in a browser player, and its tests sit in a ~
