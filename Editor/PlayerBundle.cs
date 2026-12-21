@@ -160,7 +160,44 @@ namespace OneJS.Editor {
 
             var production = File.ReadAllText(bundlePath);
             Remember(stash, Hash(production));
+            // The editor's map is in the stash with its bundle, so only the player's copy loses its sources.
+            TrimSourceMapFile(mapPath);
             return new Result(Outcome.Built, "", CarriesDevelopmentReact(production));
+        }
+
+        /// <summary>The fields of a source map a player reads, and nothing else.</summary>
+        [Serializable]
+        class PlayerSourceMap {
+            public int version;
+            public string[] sources;
+            public string[] names;
+            public string mappings;
+        }
+
+        /// <summary>
+        /// A source map without its sourcesContent, the copy of every source file esbuild embeds.
+        /// A player reads a map only to turn an error's stack into file and line (SourceMapParser
+        /// reads sources and mappings), and the copy was most of what it shipped: 1.06 of the
+        /// template app's 1.45 MB. A map that does not parse as one is returned as it was.
+        /// </summary>
+        internal static string TrimSourceMap(string json) {
+            if (string.IsNullOrEmpty(json) || json.IndexOf("\"sourcesContent\"", StringComparison.Ordinal) < 0) return json;
+            PlayerSourceMap map;
+            try {
+                map = JsonUtility.FromJson<PlayerSourceMap>(json);
+            } catch (ArgumentException) {
+                return json;
+            }
+            if (map == null || map.sources == null || map.sources.Length == 0 || string.IsNullOrEmpty(map.mappings)) return json;
+            return JsonUtility.ToJson(map);
+        }
+
+        /// <summary>Trims a player's source map file in place (TrimSourceMap). Never an editor's own map.</summary>
+        internal static void TrimSourceMapFile(string path) {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            var json = File.ReadAllText(path);
+            var trimmed = TrimSourceMap(json);
+            if (!ReferenceEquals(trimmed, json)) File.WriteAllText(path, trimmed);
         }
 
         /// <summary>

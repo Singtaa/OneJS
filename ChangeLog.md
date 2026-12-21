@@ -1,3 +1,13 @@
+# [2026-12-21] v3.9.22
+
+Players are much smaller: a fresh template app on Windows adds 3.7 MB over an empty scene, down from 16.6 MB. Characters dressed in many skinned meshes stay on the GPU in large crowds.
+
+- A package's assets ship only when the app's bundle names them, so an unused ojplay no longer adds 6 MB
+- The Windows native library is 1.0 MB, down from 5.2 MB
+- A player's source map no longer carries a copy of every source file
+- Two sample images and a test fixture no longer ship in every player
+- A character of many skinned parts takes one range of the GPU joint palette
+
 # [2026-12-16] v3.9.21
 
 Styles animated from JavaScript every frame make far less garbage: a HUD animating 16 popups through React state went from about 81 KB to 8 KB a frame. The transforms part needs onejs-elements 0.1.1, which a fresh `npm install` picks up.

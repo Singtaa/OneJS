@@ -130,5 +130,35 @@ namespace OneJS.Tests.Editor {
             Assert.IsTrue(PlayerBundle.CarriesDevelopmentReact("// node_modules/react-reconciler/cjs/react-reconciler.development.js"));
             Assert.IsFalse(PlayerBundle.CarriesDevelopmentReact("// node_modules/react/cjs/react.production.js"));
         }
+
+        /// <summary>
+        /// A player's map loses the embedded copy of every source and keeps what turns a stack
+        /// into file and line: the same error translates the same way through both.
+        /// </summary>
+        [Test]
+        public void TrimSourceMap_DropsSourcesContent_AndTranslatesTheSame() {
+            const string map = "{\"version\":3,\"sources\":[\"../src/a.ts\",\"../src/b.tsx\"]," +
+                "\"sourcesContent\":[\"export const a = 1\\n\",\"// \\\"quoted\\\" source\\n\"]," +
+                "\"mappings\":\"AAAA;ACAA,SAAS\",\"names\":[]}";
+            const string stack = "Error: boom\n    at f (app.js:2:10)";
+
+            var trimmed = PlayerBundle.TrimSourceMap(map);
+
+            StringAssert.DoesNotContain("sourcesContent", trimmed);
+            StringAssert.Contains("../src/b.tsx", trimmed);
+            var before = OneJS.SourceMapParser.Parse(map).TranslateStackTrace(stack);
+            var after = OneJS.SourceMapParser.Parse(trimmed).TranslateStackTrace(stack);
+            StringAssert.Contains("b.tsx", before, "the fixture's stack does not map, so this compares nothing");
+            Assert.AreEqual(before, after);
+        }
+
+        [Test]
+        public void TrimSourceMap_LeavesWhatIsNotAMapAsItWas() {
+            Assert.AreEqual("editor map", PlayerBundle.TrimSourceMap("editor map"));
+            const string noContent = "{\"version\":3,\"sources\":[\"a.ts\"],\"mappings\":\"AAAA\"}";
+            Assert.AreSame(noContent, PlayerBundle.TrimSourceMap(noContent));
+            const string noSources = "{\"sections\":[],\"sourcesContent\":[\"x\"]}";
+            Assert.AreEqual(noSources, PlayerBundle.TrimSourceMap(noSources));
+        }
     }
 }

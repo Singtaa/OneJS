@@ -75,6 +75,14 @@ namespace OneJS.Editor {
             new List<(string srcDir, string runnerName, bool fromScene)>();
 
         /// <summary>
+        /// The bundle and preloads each recorded app's runners ship, by the app's assets folder (full
+        /// path, as in _assetSources). One folder can have several runners and so several
+        /// bundles. An app with none recorded ships every package namespace, as before.
+        /// </summary>
+        static Dictionary<string, List<string>> _shippedBundles =
+            new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
         /// Set by PrepareForBuild, which runs FIRST and has already cleared the
         /// statics and walked the prefabs by the time OnPreprocessBuild starts.
         /// Without this, OnPreprocessBuild's own reset would erase the prefab walk.
@@ -189,6 +197,7 @@ namespace OneJS.Editor {
             _processedRunners.Clear();
             _copiedAssetCount = 0;
             _assetSources.Clear();
+            _shippedBundles.Clear();
             _runnersSeen = 0;
             _playerBundlesBuilt.Clear();
             _cartsBuilt.Clear();
@@ -560,7 +569,10 @@ namespace OneJS.Editor {
                 // The player packs the imported assets, not the files, so the build imports them
                 // before it reads them, as an app's production bundle is.
                 AssetDatabase.ImportAsset(bundleAsset, ImportAssetOptions.ForceSynchronousImport);
-                if (File.Exists(Path.Combine(fullDir, "app.js.map.txt"))) AssetDatabase.ImportAsset(mapAsset, ImportAssetOptions.ForceSynchronousImport);
+                if (File.Exists(Path.Combine(fullDir, "app.js.map.txt"))) {
+                    PlayerBundle.TrimSourceMapFile(Path.Combine(fullDir, "app.js.map.txt"));
+                    AssetDatabase.ImportAsset(mapAsset, ImportAssetOptions.ForceSynchronousImport);
+                }
                 // The shader step that follows finds app.sl.json by scanning Assets.
                 if (File.Exists(Path.Combine(fullDir, "app.sl.json"))) AssetDatabase.ImportAsset(dir + "/app.sl.json", ImportAssetOptions.ForceSynchronousImport);
                 foreach (var (source, destination) in CartRunners.ReadFiles(cart, Path.Combine(fullDir, "files.json"))) {
@@ -603,6 +615,48 @@ namespace OneJS.Editor {
             var workingDir = runner.WorkingDirFullPath;
             if (string.IsNullOrEmpty(workingDir)) return;
             RecordAssetSource(workingDir, runner.gameObject.name, fromScene);
+            RecordShippedBundle(workingDir, ShippedBundlePath(runner));
+            // A preload runs in the player before the bundle, so a namespace it names ships
+            // too. One with no file in the project records null: its text cannot be read.
+            if (runner.Preloads != null) {
+                foreach (var preload in runner.Preloads) {
+                    if (preload != null) RecordShippedBundle(workingDir, ProjectFilePath(preload));
+                }
+            }
+        }
+
+        /// <summary>
+        /// The bundle file a runner's player reads: the one assigned to it, which
+        /// BuildPlayerBundle has just rebuilt when it is the runner's own app.js.txt and
+        /// leaves alone when it was assigned by hand, or its app.js.txt when none is.
+        /// </summary>
+        static string ShippedBundlePath(JSRunner runner) {
+            if (runner.BundleAsset != null) {
+                var path = ProjectFilePath(runner.BundleAsset);
+                if (path != null) return path;
+            }
+            return runner.EntryFileFullPath;
+        }
+
+        /// <summary>The full path of an asset's file in the project, or null when it has none.</summary>
+        static string ProjectFilePath(UnityEngine.Object asset) {
+            var assetPath = AssetDatabase.GetAssetPath(asset);
+            if (string.IsNullOrEmpty(assetPath)) return null;
+            return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Application.dataPath), assetPath));
+        }
+
+        /// <summary>
+        /// Records a bundle an app ships, which decides the package namespaces it ships
+        /// (BundleNamesNamespace). A runner with no bundle path records null, which makes
+        /// its app ship every namespace: what it loads cannot be read.
+        /// </summary>
+        static void RecordShippedBundle(string workingDir, string bundlePath) {
+            var assetsDir = Path.GetFullPath(Path.Combine(workingDir, "assets"));
+            if (!_shippedBundles.TryGetValue(assetsDir, out var bundles)) {
+                bundles = new List<string>();
+                _shippedBundles[assetsDir] = bundles;
+            }
+            bundles.Add(bundlePath);
         }
 
         /// <summary>
@@ -991,7 +1045,8 @@ namespace OneJS.Editor {
         /// <summary>
         /// Every file one app ships, as (file, path under StreamingAssets/onejs/assets,
         /// whether a package supplied it): the app's own assets folder, then each
-        /// package namespace the app does not already have a folder for.
+        /// package namespace the app does not already have a folder for and its
+        /// bundle names (see BundleNamesNamespace).
         /// </summary>
         static IEnumerable<(string file, string relative, bool fromPackage)> AppAssetFiles(string assetsDir) {
             if (Directory.Exists(assetsDir)) {
@@ -1002,17 +1057,51 @@ namespace OneJS.Editor {
             }
 
             var workingDir = Path.GetDirectoryName(assetsDir);
+            var bundles = ReadShippedBundles(assetsDir);
             foreach (var (ns, dir) in PackageAssetNamespaces(workingDir)) {
                 // The app's own folder for a namespace keeps all of it: it is a
                 // copy the app made or a customisation, and onejs-unity's Editor
                 // resolver reads it first. Merging file by file would ship a mix
                 // of two versions.
                 if (Directory.Exists(Path.Combine(assetsDir, ns))) continue;
+                if (bundles != null && !bundles.Any(b => BundleNamesNamespace(b, ns))) {
+                    Debug.Log($"[JSRunner] {ns} from {dir} is not shipped: the app's bundle never names \"{ns}/\", " +
+                        $"so nothing in the app can load it.");
+                    continue;
+                }
                 foreach (var file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) {
                     if (file.EndsWith(".meta")) continue;
                     yield return (file, ns + "/" + RelativeTo(dir, file), true);
                 }
             }
+        }
+
+        /// <summary>
+        /// The text of every bundle recorded for an app, or null when any of them cannot be
+        /// read (or none was recorded): an app whose bundles are not all known ships every
+        /// namespace rather than guess.
+        /// </summary>
+        static List<string> ReadShippedBundles(string assetsDir) {
+            if (!_shippedBundles.TryGetValue(Path.GetFullPath(assetsDir), out var paths) || paths.Count == 0) return null;
+            var texts = new List<string>();
+            foreach (var path in paths) {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+                texts.Add(File.ReadAllText(path));
+            }
+            return texts;
+        }
+
+        /// <summary>
+        /// Whether a bundle names a package's asset namespace, as "@ns/" anywhere in its
+        /// text. Code reaches a package's asset only by that path (loadImage("@my-ui-kit/icons/check.png"),
+        /// or ojplay's "@ojplay/wasm/" in the one place it fetches its WebAssembly), and a
+        /// bundle keeps string literals, so a bundle without it cannot load the namespace and
+        /// shipping it only adds size: the template's ojplay put 6 MB of physics, navigation
+        /// and lightmap modules in every player, imported or not. A namespace ships when any
+        /// of the app's runners' bundles names it.
+        /// </summary>
+        internal static bool BundleNamesNamespace(string bundle, string ns) {
+            return bundle.IndexOf(ns + "/", StringComparison.Ordinal) >= 0;
         }
 
         /// <summary>

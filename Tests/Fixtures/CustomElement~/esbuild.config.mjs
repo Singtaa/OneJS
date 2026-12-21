@@ -9,7 +9,7 @@ const reactJsxPath = path.resolve(__dirname, "node_modules/react/jsx-runtime")
 await esbuild.build({
     entryPoints: ["index.tsx"],
     bundle: true,
-    outfile: "../Resources/TestCustomElement.txt",
+    outfile: "../Editor/Resources/CustomElementFixture.txt",
     format: "iife",
     globalName: "__exports",
     target: "es2022",

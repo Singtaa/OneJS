@@ -17,7 +17,8 @@ quickjs-unity/
 ├── build-windows.bat       # Windows native (CMake, quickjs-ng)
 ├── build-ios.sh            # iOS build (static .a)
 ├── build-android.sh        # Android build (shared .so)
-├── check-plugin-deps.py    # Verifies the shipped binaries' dynamic dependencies
+├── check-plugin-deps.py    # Verifies the shipped binaries' dynamic dependencies, and that the DLL is stripped
+├── test_check_plugin_deps.py # Feeds its PE reader a DLL with and without debug sections
 ├── load-plugin-smoke.py    # Loads this platform's shipped binary and checks qjs_abi_version against the C#
 ├── bench-dispatch.py       # Benchmarks __dispatchEvent on the shipped native engine
 └── CMakeLists.txt          # CMake build (Windows MSVC)
@@ -55,7 +56,9 @@ variables and MinGW's posix thread model satisfies those from libwinpthread. A
 dynamic link leaves `libwinpthread-1.dll` in the DLL's import table, which no
 Windows machine has and the package does not ship, so Unity reports the load
 failure as `DllNotFoundException: quickjs_unity`. That shipped in v3.2.0 and
-v3.2.1; `check-plugin-deps.py` now catches it.
+v3.2.1; `check-plugin-deps.py` now catches it. It also links with `-s`: QuickJS's
+Makefile compiles with `-g`, and the unstripped DLL carried 4.2 MB of DWARF
+through 3.9.21, which `check-plugin-deps.py` now refuses too.
 
 ### Windows (native MSVC)
 ```batch

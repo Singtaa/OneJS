@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -174,6 +175,47 @@ namespace OneJS.Tests.Editor {
 
             runner.SetBundleAsset(null);
             Object.DestroyImmediate(pinned);
+        }
+
+        /// <summary>
+        /// A preload runs in the player before the bundle, so a package namespace named
+        /// only by a preload has to ship. The build reads every runner's bundle to decide
+        /// which namespaces ship; this guards it reading the preloads too.
+        /// </summary>
+        [Test]
+        public void APreloadNamingANamespace_IsReadWithTheBundle() {
+            var preloadPath = _appFolder + "/hud-preload.js.txt";
+            File.WriteAllText(ToFullPath(preloadPath), "globalThis.hudMap = \"@hud/map.jpg\"");
+            AssetDatabase.ImportAsset(preloadPath, ImportAssetOptions.ForceSynchronousImport);
+            var preload = AssetDatabase.LoadAssetAtPath<TextAsset>(preloadPath);
+            Assert.IsNotNull(preload, "the fixture preload did not import");
+
+            var runner = SpawnRunner("PreloadRunner");
+            var so = new SerializedObject(runner);
+            var list = so.FindProperty("_preloads");
+            list.arraySize = 1;
+            list.GetArrayElementAtIndex(0).objectReferenceValue = preload;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            var shipped = (IDictionary)typeof(JSRunnerBuildProcessor)
+                .GetField("_shippedBundles", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            var sources = (IList)typeof(JSRunnerBuildProcessor)
+                .GetField("_assetSources", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            shipped.Clear();
+            try {
+                typeof(JSRunnerBuildProcessor).GetMethod("CopyAssets", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Invoke(new JSRunnerBuildProcessor(), new object[] { runner, true });
+                var texts = (List<string>)typeof(JSRunnerBuildProcessor)
+                    .GetMethod("ReadShippedBundles", BindingFlags.NonPublic | BindingFlags.Static)
+                    .Invoke(null, new object[] { Path.Combine(runner.WorkingDirFullPath, "assets") });
+
+                Assert.IsNotNull(texts, "the runner's bundle and preload were not both readable");
+                Assert.IsTrue(texts.Exists(t => JSRunnerBuildProcessor.BundleNamesNamespace(t, "@hud")),
+                    "a namespace only the preload names would not ship");
+            } finally {
+                shipped.Clear();
+                sources.Clear();
+            }
         }
     }
 }
