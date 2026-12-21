@@ -105,7 +105,9 @@ def pe_imports(data):
 
 def pe_debug_sections(data):
     """The (name, size) of every .debug_* section in a PE, long names resolved through
-    the COFF string table, where MinGW puts them as "/<offset>"."""
+    the COFF string table, where MinGW puts them as "/<offset>". A long name with no
+    string table to resolve it counts as one: MinGW gives only debug sections long names,
+    so a DLL that lost its symbol table and kept its DWARF still fails."""
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     if data[pe:pe + 4] != b"PE\0\0":
         raise ValueError("not a PE file")
@@ -119,7 +121,7 @@ def pe_debug_sections(data):
         if raw.startswith("/") and symbols:
             start = strings + int(raw[1:])
             raw = data[start:data.index(b"\0", start)].decode("ascii")
-        if raw.startswith(".debug"):
+        if raw.startswith(".debug") or raw.startswith("/"):
             found.append((raw, struct.unpack_from("<I", data, header + 40 * i + 16)[0]))
     return found
 
