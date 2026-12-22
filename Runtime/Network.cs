@@ -225,8 +225,15 @@ namespace OneJS {
         /// </summary>
         /// <param name="url">The image URL to fetch</param>
         /// <returns>Texture2D, or null on failure</returns>
-        public static async Task<Texture2D> LoadTextureFromUrl(string url) {
-            using (var request = UnityWebRequestTexture.GetTexture(url)) {
+        public static Task<Texture2D> LoadTextureFromUrl(string url) => LoadTextureFromUrl(url, true);
+
+        /// <summary>
+        /// The same, saying whether C# may read its pixels back (GetPixels, EncodeToPNG). A readable
+        /// texture keeps every pixel in memory beside the GPU's copy, four bytes each and a third more
+        /// for mipmaps, so a picture that is only drawn is loaded with `readable` false.
+        /// </summary>
+        public static async Task<Texture2D> LoadTextureFromUrl(string url, bool readable) {
+            using (var request = UnityWebRequestTexture.GetTexture(url, !readable)) {
                 var operation = request.SendWebRequest();
                 while (!operation.isDone) {
                     await Task.Yield();

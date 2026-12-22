@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using GLTFast;
 using OneJS.Utils;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -86,12 +89,16 @@ namespace OneJS.Models {
             public VertexAttributeDescriptor[] layout;
             public int vertexCount, indexCount, vertexCapacity, indexCapacity;
             public IndexFormat format = IndexFormat.UInt16;
-            // The indices as given, and as 16-bit for a mesh small enough to draw with them.
+            // What a later set may leave out, kept for it: the indices as given, and the streams two
+            // of its arrays share (positionSway and colorWeights below). Empty for a mesh written by
+            // SetMeshOnce, whose next set brings everything.
             public uint[] indices = Array.Empty<uint>();
-            public ushort[] shortIndices = Array.Empty<ushort>();
-            public Color[] colors = Array.Empty<Color>();
             public Color baseColor;
             public bool seeThrough, written, dynamic, depthOnly;
+            // Written by SetMeshOnce: the Mesh is on the GPU alone, and nothing here or in it can be read.
+            public bool once;
+            // Whether any vertex colour it was last given has an alpha below 1.
+            public bool clearVertices;
             // Its look (ModelBridge.Look.cs): the alpha it cuts below (-1 for none), both sides, and a sway a vertex.
             public float cutout = -1;
             public bool twoSided, sways;
@@ -124,21 +131,19 @@ namespace OneJS.Models {
             // the seconds the loop takes; null and 0 for none.
             public RenderTexture[] frames;
             public float frameSeconds;
-            public float[] sway = Array.Empty<float>();
             public PositionSway[] positionSway = Array.Empty<PositionSway>();
-            // A layered sway (SetMeshSwayLayers): four numbers a vertex in `sway`, trunk, limb, leaf
-            // and phase, and its first stream of position and all four.
+            // A layered sway (SetMeshSwayLayers): four numbers a vertex, trunk, limb, leaf and phase,
+            // and its first stream of position and all four.
             public bool swayLayers;
             public PositionSwayLayers[] positionSwayLayers = Array.Empty<PositionSwayLayers>();
             // The ground copy its base map draws (ModelBridge.Ground.cs), shared with every model given the same picture.
             public RenderTexture texture;
-            // A splat's layers' copies, and its weights, layerCount a vertex padded to four, which go
-            // in the colour stream beside the colours: a mesh has four streams, and a splat with
-            // uvs and colours would need a fifth.
+            // A splat's layers' copies, and its colour stream: each vertex's colour, then its weights,
+            // layerCount of them padded to four. They share one because a mesh has four streams, and
+            // a splat with uvs and colours would need a fifth.
             public bool splat;
             public int layerCount;
             public RenderTexture[] layers;
-            public Vector4[] weights = Array.Empty<Vector4>();
             public ColorWeights[] colorWeights = Array.Empty<ColorWeights>();
         }
 
@@ -438,8 +443,7 @@ namespace OneJS.Models {
                 layout.Add(new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, built.uvStream));
             }
             built.layout = layout.ToArray();
-            built.mesh = new Mesh { name = "mesh" };
-            built.mesh.subMeshCount = 1;
+            built.mesh = EmptyMesh();
 
             if (ModelMaterialGenerator.ModelShader != null) {
                 built.material = new Material(ModelMaterialGenerator.ModelShader) { name = "mesh", enableInstancing = true };
@@ -454,7 +458,7 @@ namespace OneJS.Models {
                 built.material = new Material(new ModelMaterialGenerator().GetDefaultMaterial()) { name = "mesh" };
                 built.material.color = built.baseColor;
             }
-            if (!Playing) built.mesh.hideFlags = built.material.hideFlags = HideFlags.DontSave;
+            if (!Playing) built.material.hideFlags = HideFlags.DontSave;
 
             var template = new GameObject("mesh");
             template.SetActive(false);
@@ -519,27 +523,81 @@ namespace OneJS.Models {
         /// set that changes the number of vertices, and otherwise may be left out and stay. `weights`
         /// is null for a model without a splat. A model that does not sway takes none.
         /// </summary>
-        public static string SetMesh(int model, Vector3[] positions, object indices, Vector3[] normals, float[] colors, Vector2[] uvs, float[] weights, float[] sway) {
+        public static string SetMesh(int model, Vector3[] positions, object indices, Vector3[] normals, float[] colors, Vector2[] uvs, float[] weights, float[] sway) =>
+            WriteMesh(model, new MeshStreams {
+                positions = positions, normals = normals, uvs = uvs,
+                hasPositions = positions != null, hasNormals = normals != null, hasUvs = uvs != null,
+                indices = indices, colors = colors, weights = weights, sway = sway,
+            }, false);
+
+        /// <summary>
+        /// A mesh model's first vertices, keeping no copy of them: for one that may never be given
+        /// others, which is most. SetMesh keeps what a later set may leave out, and leaves the Mesh
+        /// readable, which is a second and a third copy in memory (in a browser, in the 2 GB the
+        /// whole game has). This one uploads the Mesh and lets both go.
+        ///
+        /// It takes the streams SetMesh does, all as flat numbers, so nothing repacks them on the
+        /// way in. A SetMesh after it works, and has to bring every stream the model was made with,
+        /// and its indices, even when the number of vertices stays: it says which one is missing.
+        /// From then on the model keeps what SetMesh keeps. A bake reads the triangles back
+        /// (LightMesh), so a model baked into is given them again with SetMesh first; onejs-play
+        /// does both from the arrays it holds. "" when it took them, or what was wrong.
+        /// </summary>
+        public static string SetMeshOnce(int model, float[] positions, object indices, float[] normals, float[] colors, float[] uvs, float[] weights, float[] sway) {
+            if (_models.TryGetValue(model, out var m) && m.built != null && m.built.written) return "SetMeshOnce gives a mesh its first vertices, and this one has some: give it others with SetMesh";
+            string problem = Whole("positions", positions, 3) ?? Whole("normals", normals, 3) ?? Whole("uvs", uvs, 2);
+            if (problem != null) return problem;
+            return WriteMesh(model, new MeshStreams {
+                positions = MemoryMarshal.Cast<float, Vector3>(positions), normals = MemoryMarshal.Cast<float, Vector3>(normals), uvs = MemoryMarshal.Cast<float, Vector2>(uvs),
+                hasPositions = positions != null, hasNormals = normals != null, hasUvs = uvs != null,
+                indices = indices, colors = colors, weights = weights, sway = sway,
+            }, true);
+        }
+
+        static string Whole(string name, float[] numbers, int width) =>
+            numbers != null && numbers.Length % width != 0 ? $"{name} has {numbers.Length} numbers, which is not {width} a vertex" : null;
+
+        /// <summary>One set's arrays. A span cannot be null, so three say whether they were given.</summary>
+        ref struct MeshStreams {
+            public ReadOnlySpan<Vector3> positions, normals;
+            public ReadOnlySpan<Vector2> uvs;
+            public bool hasPositions, hasNormals, hasUvs;
+            public object indices;
+            public float[] colors, weights, sway;
+        }
+
+        const MeshUpdateFlags Quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
+
+        // SetMesh and SetMeshOnce: `once` is a first write that keeps nothing.
+        static string WriteMesh(int model, MeshStreams given, bool once) {
             if (!_models.TryGetValue(model, out var m) || m.built == null) return $"there is no mesh model {model}";
             var b = m.built;
-            if (positions == null) return "positions are required";
+            if (!given.hasPositions) return "positions are required";
+            var positions = given.positions;
+            var indices = given.indices;
+            float[] colors = given.colors, weights = given.weights, sway = given.sway;
             int count = positions.Length;
-            bool resized = count != b.vertexCount || !b.written;
+            // Whether the last set's buffers and kept arrays are there to write into and fall back on.
+            bool kept = b.written && !b.once;
+            bool whole = !kept || count != b.vertexCount;
+            string when = b.once && count == b.vertexCount
+                ? "again, since this mesh kept no copy of its first vertices (SetMeshOnce)"
+                : "whenever the number of vertices changes";
 
-            string problem = Stream("normals", normals?.Length, b.givesNormals, count, resized)
-                ?? Stream("uvs", uvs?.Length, b.givesUvs, count, resized);
+            string problem = Stream("normals", given.hasNormals ? given.normals.Length : null, b.givesNormals, count, whole, when)
+                ?? Stream("uvs", given.hasUvs ? given.uvs.Length : null, b.givesUvs, count, whole, when);
             if (problem != null) return problem;
             if (colors != null && !b.givesColors) return "this model was made without colors, so it takes none";
-            if (colors == null && b.givesColors && resized) return "colors are required whenever the number of vertices changes";
+            if (colors == null && b.givesColors && whole) return $"colors are required {when}";
             int colorWidth = colors == null ? 0 : colors.Length == count * 4 ? 4 : colors.Length == count * 3 ? 3 : -1;
             if (colorWidth < 0) return $"colors has {colors.Length} numbers, which is neither 3 nor 4 a vertex for {count} vertices";
             if (weights != null && !b.splat) return "this model has no splat, so it takes no weights";
-            if (weights == null && b.splat && resized) return "weights are required whenever the number of vertices changes";
+            if (weights == null && b.splat && whole) return $"weights are required {when}";
             if (weights != null && weights.Length != count * b.layerCount) {
                 return $"weights has {weights.Length} numbers, and a splat of {b.layerCount} layers takes {b.layerCount} a vertex: {count * b.layerCount} for {count} vertices";
             }
             if (sway != null && !b.sways) return "this model was made without sway, so it takes none";
-            if (sway == null && b.sways && resized) return "sway is required whenever the number of vertices changes";
+            if (sway == null && b.sways && whole) return $"sway is required {when}";
             int swayWidth = b.swayLayers ? 4 : 1;
             if (sway != null && sway.Length != count * swayWidth) {
                 return b.swayLayers
@@ -549,7 +607,7 @@ namespace OneJS.Models {
 
             int indexCount;
             if (indices == null) {
-                if (!b.written) return "indices are required";
+                if (!kept) return b.once ? "indices are required again, since this mesh kept no copy of its first (SetMeshOnce)" : "indices are required";
                 indexCount = b.indexCount;
             } else if (IsIndices(indices)) {
                 indexCount = ((Array)indices).Length;
@@ -563,11 +621,11 @@ namespace OneJS.Models {
             // Everything is valid: from here nothing returns early.
             // The unwrap was made from the old triangles, so its actors draw unbaked until the next bake.
             DropUnwrap(model, m);
+            if (b.once) Renew(model, m);
             if (b.written && !b.dynamic) {
                 b.mesh.MarkDynamic();
                 b.dynamic = true;
             }
-            const MeshUpdateFlags quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
             if (count > b.vertexCapacity) {
                 // A mesh set once is exactly its size; one that grows again doubles.
                 b.vertexCapacity = b.written ? Math.Max(count, b.vertexCapacity * 2) : count;
@@ -581,78 +639,69 @@ namespace OneJS.Models {
                 b.mesh.SetIndexBufferParams(b.indexCapacity, format);
                 rewrite = true;
             }
-            if (indices != null) CopyIndices(b, indices, indexCount);
-            if (rewrite) {
-                if (format == IndexFormat.UInt32) b.mesh.SetIndexBufferData(b.indices, 0, 0, indexCount, quiet);
-                else {
-                    if (b.shortIndices.Length < b.indexCapacity) b.shortIndices = new ushort[b.indexCapacity];
-                    for (int i = 0; i < indexCount; i++) b.shortIndices[i] = (ushort)b.indices[i];
-                    b.mesh.SetIndexBufferData(b.shortIndices, 0, 0, indexCount, quiet);
-                }
-            }
+            if (!once && indices != null) CopyIndices(b, indices, indexCount);
+            if (rewrite) UploadIndices(b.mesh, once ? indices : b.indices, indexCount, format);
 
-            if (b.sways) {
-                if (sway != null) {
-                    if (b.sway.Length < b.vertexCapacity * swayWidth) Array.Resize(ref b.sway, b.vertexCapacity * swayWidth);
-                    Array.Copy(sway, b.sway, count * swayWidth);
+            if (!b.sways) Upload(b.mesh, positions, 0);
+            else if (b.swayLayers) {
+                using var scratch = Scratch<PositionSwayLayers>(once ? count : 0);
+                var into = once ? scratch.AsSpan() : Room(ref b.positionSwayLayers, b.vertexCapacity);
+                for (int v = 0; v < count; v++) {
+                    into[v].position = positions[v];
+                    if (sway != null) into[v].sway = new Vector4(sway[v * 4], sway[v * 4 + 1], sway[v * 4 + 2], sway[v * 4 + 3]);
                 }
-                if (b.swayLayers) {
-                    if (b.positionSwayLayers.Length < b.vertexCapacity) b.positionSwayLayers = new PositionSwayLayers[b.vertexCapacity];
-                    for (int v = 0; v < count; v++) {
-                        int at = v * 4;
-                        b.positionSwayLayers[v] = new PositionSwayLayers { position = positions[v], sway = new Vector4(b.sway[at], b.sway[at + 1], b.sway[at + 2], b.sway[at + 3]) };
-                    }
-                    b.mesh.SetVertexBufferData(b.positionSwayLayers, 0, 0, count, 0, quiet);
-                } else {
-                    if (b.positionSway.Length < b.vertexCapacity) b.positionSway = new PositionSway[b.vertexCapacity];
-                    for (int v = 0; v < count; v++) b.positionSway[v] = new PositionSway { position = positions[v], sway = b.sway[v] };
-                    b.mesh.SetVertexBufferData(b.positionSway, 0, 0, count, 0, quiet);
-                }
+                Upload<PositionSwayLayers>(b.mesh, into.Slice(0, count), 0);
             } else {
-                b.mesh.SetVertexBufferData(positions, 0, 0, count, 0, quiet);
+                using var scratch = Scratch<PositionSway>(once ? count : 0);
+                var into = once ? scratch.AsSpan() : Room(ref b.positionSway, b.vertexCapacity);
+                for (int v = 0; v < count; v++) {
+                    into[v].position = positions[v];
+                    if (sway != null) into[v].sway = sway[v];
+                }
+                Upload<PositionSway>(b.mesh, into.Slice(0, count), 0);
             }
-            if (normals != null) b.mesh.SetVertexBufferData(normals, 0, 0, count, 1, quiet);
-            if (uvs != null) b.mesh.SetVertexBufferData(uvs, 0, 0, count, b.uvStream, quiet);
-            bool seeThrough = b.baseColor.a < 1;
+            if (given.hasNormals) Upload(b.mesh, given.normals, 1);
+            if (given.hasUvs) Upload(b.mesh, given.uvs, b.uvStream);
+
             if (colors != null) {
-                if (b.colors.Length < b.vertexCapacity) b.colors = new Color[b.vertexCapacity];
-                // sRGB as everywhere in oj; the shader reads vertex colours as they are, so a linear
-                // project needs them linear or they come out washed out.
-                bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
-                for (int v = 0, f = 0; v < count; v++, f += colorWidth) {
-                    var c = new Color(colors[f], colors[f + 1], colors[f + 2], colorWidth == 4 ? colors[f + 3] : 1);
-                    if (c.a < 1) seeThrough = true;
-                    b.colors[v] = linear ? c.linear : c;
-                }
-                if (!b.splat) b.mesh.SetVertexBufferData(b.colors, 0, 0, count, b.colorStream, quiet);
-            } else if (b.givesColors) {
-                for (int v = 0; v < count && !seeThrough; v++) seeThrough = b.colors[v].a < 1;
-            } else if (b.splat && resized) {
-                // A splat made without colours draws them white, since GroundLit always reads them.
-                if (b.colors.Length < b.vertexCapacity) b.colors = new Color[b.vertexCapacity];
-                for (int v = 0; v < count; v++) b.colors[v] = Color.white;
+                b.clearVertices = false;
+                for (int v = 3; colorWidth == 4 && v < colors.Length && !b.clearVertices; v += 4) b.clearVertices = colors[v] < 1;
             }
-            if (weights != null) {
-                if (b.weights.Length < b.vertexCapacity) b.weights = new Vector4[b.vertexCapacity];
-                for (int v = 0, f = 0; v < count; v++, f += b.layerCount) {
-                    var w = Vector4.zero;
-                    for (int k = 0; k < b.layerCount; k++) w[k] = weights[f + k];
-                    b.weights[v] = w;
+            // sRGB as everywhere in oj; the shader reads vertex colours as they are, so a linear
+            // project needs them linear or they come out washed out.
+            bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+            if (b.splat) {
+                if (colors != null || weights != null || whole) {
+                    using var scratch = Scratch<ColorWeights>(once ? count : 0);
+                    var into = once ? scratch.AsSpan() : Room(ref b.colorWeights, b.vertexCapacity);
+                    for (int v = 0; v < count; v++) {
+                        if (colors != null) into[v].color = VertexColor(colors, v * colorWidth, colorWidth, linear);
+                        // A splat made without colours draws them white, since GroundLit always reads them.
+                        else if (!b.givesColors) into[v].color = Color.white;
+                        if (weights == null) continue;
+                        var w = Vector4.zero;
+                        for (int k = 0; k < b.layerCount; k++) w[k] = weights[v * b.layerCount + k];
+                        into[v].weights = w;
+                    }
+                    Upload<ColorWeights>(b.mesh, into.Slice(0, count), b.colorStream);
                 }
-            }
-            if (b.splat && (colors != null || weights != null || resized)) {
-                if (b.colorWeights.Length < b.vertexCapacity) b.colorWeights = new ColorWeights[b.vertexCapacity];
-                for (int v = 0; v < count; v++) b.colorWeights[v] = new ColorWeights { color = b.colors[v], weights = b.weights[v] };
-                b.mesh.SetVertexBufferData(b.colorWeights, 0, 0, count, b.colorStream, quiet);
+            } else if (colors != null) {
+                using var scratch = Scratch<Color>(count);
+                var into = scratch.AsSpan();
+                for (int v = 0; v < count; v++) into[v] = VertexColor(colors, v * colorWidth, colorWidth, linear);
+                Upload<Color>(b.mesh, into, b.colorStream);
             }
 
-            var bounds = Measure(positions, count);
-            b.mesh.SetSubMesh(0, new SubMeshDescriptor(0, indexCount) { bounds = bounds, firstVertex = 0, vertexCount = count }, quiet);
+            var bounds = Measure(positions);
+            b.mesh.SetSubMesh(0, new SubMeshDescriptor(0, indexCount) { bounds = bounds, firstVertex = 0, vertexCount = count }, Quiet);
             b.mesh.bounds = bounds;
-            if (!b.givesNormals) b.mesh.RecalculateNormals(quiet);
+            if (!b.givesNormals) b.mesh.RecalculateNormals(Quiet);
+            if (once) b.mesh.UploadMeshData(true);
             b.vertexCount = count;
             b.indexCount = indexCount;
             b.written = true;
+            b.once = once;
+            bool seeThrough = b.baseColor.a < 1 || b.clearVertices;
             if (seeThrough != b.seeThrough && !b.depthOnly && b.cutout < 0 && !b.Blended && ModelMaterialGenerator.ModelShader != null) {
                 ModelMaterialGenerator.SetSeeThrough(b.material, seeThrough);
                 b.seeThrough = seeThrough;
@@ -668,10 +717,89 @@ namespace OneJS.Models {
             return "";
         }
 
+        /// <summary>
+        /// A mesh SetMeshOnce wrote, about to be given others: its Mesh cannot be written again, so
+        /// the template and every actor draw a new one, empty until WriteMesh fills it. A scatter
+        /// draws the template's.
+        /// </summary>
+        static void Renew(int model, Model m) {
+            var b = m.built;
+            var old = b.mesh;
+            b.mesh = EmptyMesh();
+            b.vertexCapacity = b.indexCapacity = 0;
+            b.once = b.dynamic = false;
+            Redraw(m.template);
+            foreach (var a in _actors.Values) if (a.model == model) Redraw(a.go);
+            Kill(old);
+
+            void Redraw(GameObject root) {
+                foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true)) if (filter.sharedMesh == old) filter.sharedMesh = b.mesh;
+            }
+        }
+
+        static Mesh EmptyMesh() {
+            var mesh = new Mesh { name = "mesh", subMeshCount = 1 };
+            if (!Playing) mesh.hideFlags = HideFlags.DontSave;
+            return mesh;
+        }
+
+        static Color VertexColor(float[] colors, int at, int width, bool linear) {
+            var c = new Color(colors[at], colors[at + 1], colors[at + 2], width == 4 ? colors[at + 3] : 1);
+            return linear ? c.linear : c;
+        }
+
+        // Room for one write, given back as it ends rather than at the next collection, which in a
+        // browser waits for the frame to end: a level's meshes made in one frame would all still be held.
+        static NativeArray<T> Scratch<T>(int count) where T : unmanaged => new(count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+
+        static Span<T> Room<T>(ref T[] kept, int capacity) {
+            if (kept.Length < capacity) Array.Resize(ref kept, capacity);
+            return kept;
+        }
+
+        static unsafe void Upload<T>(Mesh mesh, ReadOnlySpan<T> data, int stream) where T : unmanaged {
+            if (data.Length == 0) return;
+            fixed (T* at = data) mesh.SetVertexBufferData(View(at, data.Length), 0, 0, data.Length, stream, Quiet);
+        }
+
+        static unsafe void UploadIndices<T>(Mesh mesh, ReadOnlySpan<T> data) where T : unmanaged {
+            if (data.Length == 0) return;
+            fixed (T* at = data) mesh.SetIndexBufferData(View(at, data.Length), 0, 0, data.Length, Quiet);
+        }
+
+        // Memory that is pinned while it is read, as the NativeArray the mesh calls take.
+        static unsafe NativeArray<T> View<T>(T* at, int length) where T : unmanaged {
+            var view = NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray<T>(at, length, Allocator.None);
+#if ENABLE_UNITY_COLLECTIONS_CHECKS
+            NativeArrayUnsafeUtility.SetAtomicSafetyHandle(ref view, AtomicSafetyHandle.GetTempUnsafePtrSliceHandle());
+#endif
+            return view;
+        }
+
+        // The first `n` indices, as they are where the mesh takes their width and at its width where it does not.
+        static void UploadIndices(Mesh mesh, object indices, int n, IndexFormat format) {
+            bool narrow = indices.GetType() == typeof(ushort[]);
+            ReadOnlySpan<ushort> shorts = narrow ? (ushort[])indices : default;
+            ReadOnlySpan<uint> longs = narrow ? default : indices.GetType() == typeof(int[]) ? MemoryMarshal.Cast<int, uint>((int[])indices) : (uint[])indices;
+            if (format == IndexFormat.UInt16) {
+                if (narrow) { UploadIndices(mesh, shorts.Slice(0, n)); return; }
+                using var scratch = Scratch<ushort>(n);
+                var into = scratch.AsSpan();
+                for (int i = 0; i < n; i++) into[i] = (ushort)longs[i];
+                UploadIndices<ushort>(mesh, into);
+            } else {
+                if (!narrow) { UploadIndices(mesh, longs.Slice(0, n)); return; }
+                using var scratch = Scratch<uint>(n);
+                var into = scratch.AsSpan();
+                for (int i = 0; i < n; i++) into[i] = shorts[i];
+                UploadIndices<uint>(mesh, into);
+            }
+        }
+
         /// <summary>Whether an optional stream came as the model takes it, or why not.</summary>
-        static string Stream(string name, int? length, bool takes, int count, bool resized) {
+        static string Stream(string name, int? length, bool takes, int count, bool whole, string when) {
             if (length != null && !takes) return $"this model was made without {name}, so it takes none";
-            if (length == null && takes && resized) return $"{name} are required whenever the number of vertices changes";
+            if (length == null && takes && whole) return $"{name} are required {when}";
             if (length != null && length != count) return $"there are {length} {name} for {count} positions";
             return null;
         }
@@ -715,10 +843,10 @@ namespace OneJS.Models {
             else { var h = (ushort[])indices; for (int i = 0; i < n; i++) b.indices[i] = h[i]; }
         }
 
-        static Bounds Measure(Vector3[] positions, int count) {
-            if (count == 0) return new Bounds();
+        static Bounds Measure(ReadOnlySpan<Vector3> positions) {
+            if (positions.Length == 0) return new Bounds();
             Vector3 min = positions[0], max = positions[0];
-            for (int i = 1; i < count; i++) {
+            for (int i = 1; i < positions.Length; i++) {
                 min = Vector3.Min(min, positions[i]);
                 max = Vector3.Max(max, positions[i]);
             }
@@ -730,6 +858,14 @@ namespace OneJS.Models {
         /// <summary>How many vertices and indices a mesh model's buffers hold room for: what SetMesh writes into.</summary>
         internal static Vector2Int MeshCapacity(int model) =>
             _models.TryGetValue(model, out var m) && m.built != null ? new Vector2Int(m.built.vertexCapacity, m.built.indexCapacity) : default;
+
+        /// <summary>The bytes a mesh model's arrays keep for a later set to leave out.</summary>
+        internal static long KeptBytes(int model) {
+            if (!_models.TryGetValue(model, out var m) || m.built == null) return 0;
+            var b = m.built;
+            return (long)b.indices.Length * sizeof(uint) + (long)b.positionSway.Length * Marshal.SizeOf<PositionSway>()
+                + (long)b.positionSwayLayers.Length * Marshal.SizeOf<PositionSwayLayers>() + (long)b.colorWeights.Length * Marshal.SizeOf<ColorWeights>();
+        }
 
         internal static Mesh MeshOf(int model) => _models.TryGetValue(model, out var m) ? m.built?.mesh : null;
 

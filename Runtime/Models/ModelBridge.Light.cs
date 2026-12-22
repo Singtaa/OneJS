@@ -86,6 +86,10 @@ namespace OneJS.Models {
         /// </summary>
         public static string LightMesh(int model) {
             if (!Bakeable(model, out var m)) return "";
+            if (m.built != null && m.built.once) {
+                Debug.LogError($"[OneJS] model {model} {NoCopy}");
+                return "";
+            }
             var positions = new List<Vector3>();
             var indices = new List<int>();
             foreach (var (filter, _) in Parts(m.template)) {
@@ -110,6 +114,8 @@ namespace OneJS.Models {
             Buffer.BlockCopy(indices.ToArray(), 0, bytes, 8 + floats.Length * 4, indices.Count * 4);
             return Convert.ToBase64String(bytes);
         }
+
+        const string NoCopy = "kept no copy of its triangles for a bake to read (SetMeshOnce): give them again with SetMesh first";
 
         static bool Bakeable(int model, out Model m) {
             if (!_models.TryGetValue(model, out m)) return false;
@@ -143,6 +149,7 @@ namespace OneJS.Models {
         /// </summary>
         public static string SetLightUnwrap(int model, uint[] xref, float[] uv, uint[] indices) {
             if (!Bakeable(model, out var m)) return $"model {model} cannot be baked into";
+            if (m.built != null && m.built.once) return $"model {model} {NoCopy}";
             if (xref == null || uv == null || indices == null) return "an unwrap needs xref, uv and indices";
             if (uv.Length != xref.Length * 2) return $"an unwrap has {uv.Length} uv numbers for {xref.Length} vertices";
             var parts = Parts(m.template);

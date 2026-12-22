@@ -94,8 +94,7 @@ namespace OneJS.Models {
                 return "";
             }
             built.material.SetColor(BaseColorId, built.baseColor);
-            bool seeThrough = a < 1;
-            if (built.givesColors) for (int v = 0; v < built.vertexCount && !seeThrough; v++) seeThrough = built.colors[v].a < 1;
+            bool seeThrough = a < 1 || built.clearVertices;
             if (seeThrough != built.seeThrough && !built.depthOnly && built.cutout < 0 && !built.Blended) {
                 ModelMaterialGenerator.SetSeeThrough(built.material, seeThrough);
                 built.seeThrough = seeThrough;
