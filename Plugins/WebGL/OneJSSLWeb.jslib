@@ -453,10 +453,12 @@ var OneJSSLWebLibrary = {
         if (!p) return -1
         if (p.failed) return -1
         try {
-            var uniforms = HEAPF32.subarray(uniformsPtr >> 2, (uniformsPtr >> 2) + OJSL.uniformFloats)
+            // >>> and not >>: an address past 2 GB arrives negative, and Emscripten's own fix for
+            // that reaches a shift inside HEAP[...], not one that is added to.
+            var uniforms = HEAPF32.subarray(uniformsPtr >>> 2, (uniformsPtr >>> 2) + OJSL.uniformFloats)
             var tex = []
             for (var i = 0; i < textureCount; i++) {
-                var o = (texturesPtr >> 2) + i * 5
+                var o = (texturesPtr >>> 2) + i * 5
                 tex.push(HEAP32[o] === 0 ? null : [HEAP32[o], HEAP32[o + 1], HEAP32[o + 2], HEAP32[o + 3], HEAP32[o + 4]])
             }
             if (p.gpu) {
