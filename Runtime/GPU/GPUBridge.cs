@@ -279,6 +279,15 @@ namespace OneJS.GPU {
             }
         }
 
+        /// <summary>The buffers made here and not yet disposed, and their bytes, for LiveObjects.</summary>
+        internal static void CountBuffers(out int count, out long bytes) {
+            lock (_lock) {
+                count = _bufferHandles.Count;
+                bytes = 0;
+                foreach (var b in _bufferHandles.Values) if (b.IsValid()) bytes += (long)b.count * b.stride;
+            }
+        }
+
         /// <summary>
         /// Dispose a buffer handle.
         /// </summary>

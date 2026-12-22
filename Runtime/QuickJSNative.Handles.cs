@@ -215,6 +215,23 @@ namespace OneJS {
         }
 
         /// <summary>
+        /// Adds how many handles hold each C# type to `types`, and answers how many there are and
+        /// how many hold a Unity object that has been destroyed. LiveObjects tells it to scripts.
+        /// </summary>
+        internal static int CountHandles(Dictionary<Type, int> types, out int destroyed) {
+            destroyed = 0;
+            lock (_handleLock) {
+                foreach (var held in _handleTable.Values) {
+                    if (held == null) continue;
+                    if (held is UnityEngine.Object o && o == null) destroyed++;
+                    types.TryGetValue(held.GetType(), out int n);
+                    types[held.GetType()] = n + 1;
+                }
+                return _handleTable.Count;
+            }
+        }
+
+        /// <summary>
         /// Clears all registered object handles.
         /// Call this when disposing all contexts to prevent memory leaks.
         /// </summary>
