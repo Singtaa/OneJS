@@ -12,6 +12,7 @@ namespace OneJS {
         static readonly ConcurrentDictionary<(Type, string, bool), PropertyInfo> _propertyCache = new();
         static readonly ConcurrentDictionary<(Type, string, bool), FieldInfo> _fieldCache = new();
         static readonly ConcurrentDictionary<(Type, string, bool), bool> _hasMethodCache = new();
+        static readonly ConcurrentDictionary<(Type, string, bool), bool> _takesViewsCache = new();
 
         // Extension Method Registry
         // targetType → { methodName → List<MethodInfo> }
@@ -624,6 +625,16 @@ namespace OneJS {
             var method = FindMethod(type, name, GetFlags(isStatic), args);
             if (method != null) _methodCache[key] = method;
             return method;
+        }
+
+        /// <summary>Whether a method of this name reads typed arrays in place (TypedArrayView).</summary>
+        static bool TakesViews(Type type, string name, bool isStatic) {
+            var key = (type, name, isStatic);
+            if (_takesViewsCache.TryGetValue(key, out var takes)) return takes;
+            foreach (var m in type.GetMember(name, MemberTypes.Method, GetFlags(isStatic))) {
+                foreach (var p in ((MethodInfo)m).GetParameters()) takes |= p.ParameterType == typeof(TypedArrayView);
+            }
+            return _takesViewsCache[key] = takes;
         }
 
         static PropertyInfo FindPropertyCached(Type type, string name, bool isStatic) {

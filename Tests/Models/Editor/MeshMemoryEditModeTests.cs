@@ -105,16 +105,16 @@ namespace OneJS.Tests.Models {
         [Test]
         public void Once_TakesEveryKindOfIndices_AtTheMeshsWidth() {
             NeedsAGpu();
-            foreach (var indices in new object[] { TwoTriangles, new[] { 0, 1, 2, 0, 2, 3 }, new ushort[] { 0, 1, 2, 0, 2, 3 } }) {
+            foreach (var indices in new TypedArrayView[] { TwoTriangles, new[] { 0, 1, 2, 0, 2, 3 }, new ushort[] { 0, 1, 2, 0, 2, 3 } }) {
                 int small = ModelBridge.CreateMesh(false, false, false, 1, 1, 1, 1);
                 Assert.That(ModelBridge.SetMeshOnce(small, Square, indices, null, null, null, null, null), Is.Empty);
-                Assert.That(Indices(small), Is.EqualTo(new uint[] { 0, 1, 2, 0, 2, 3 }), indices.GetType().Name);
+                Assert.That(Indices(small), Is.EqualTo(new uint[] { 0, 1, 2, 0, 2, 3 }), indices.ElementType.Name);
                 Assert.That(ModelBridge.MeshOf(small).indexFormat, Is.EqualTo(IndexFormat.UInt16));
 
                 int large = ModelBridge.CreateMesh(false, false, false, 1, 1, 1, 1);
                 Assert.That(ModelBridge.SetMeshOnce(large, new float[70000 * 3], indices, null, null, null, null, null), Is.Empty);
                 Assert.That(ModelBridge.MeshOf(large).indexFormat, Is.EqualTo(IndexFormat.UInt32));
-                Assert.That(Indices(large), Is.EqualTo(new uint[] { 0, 1, 2, 0, 2, 3 }), indices.GetType().Name);
+                Assert.That(Indices(large), Is.EqualTo(new uint[] { 0, 1, 2, 0, 2, 3 }), indices.ElementType.Name);
             }
         }
 
@@ -138,11 +138,11 @@ namespace OneJS.Tests.Models {
             try {
                 int model = Make(kind, picture, out var normals, out var colors, out var uvs, out var weights, out var sway);
                 Assert.That(ModelBridge.SetMeshOnce(model, Square, TwoTriangles, normals, colors, uvs, weights, sway), Is.Empty);
-                ModelBridge.Spawn(model, 0, 0, 0, 0, 1, true, true);
-                ModelBridge.Spawn(model, 3, 0, 0, 0, 1, true, true);
+                var actors = new[] { ModelBridge.Spawn(model, 0, 0, 0, 0, 1, true, true), ModelBridge.Spawn(model, 3, 0, 0, 0, 1, true, true) };
                 var first = ModelBridge.MeshOf(model);
-                var filters = Object.FindObjectsByType<MeshFilter>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(f => f.sharedMesh == first).ToArray();
-                Assert.That(filters.Length, Is.GreaterThanOrEqualTo(2));
+                var filters = actors.SelectMany(a => ModelBridge.ActorObject(a).GetComponentsInChildren<MeshFilter>(true)).ToArray();
+                Assert.That(filters.Length, Is.EqualTo(2));
+                Assert.That(filters.Select(f => f.sharedMesh), Is.All.EqualTo(first));
 
                 var tall = V3(Square).Select(p => p * 2).ToArray();
                 Assert.That(ModelBridge.SetMesh(model, tall, TwoTriangles, V3(normals), colors, V2(uvs), weights, sway), Is.Empty);
@@ -182,6 +182,9 @@ namespace OneJS.Tests.Models {
             Assert.That(ModelBridge.SetMeshOnce(model, new float[4], TwoTriangles, null, null, null, null, null), Is.EqualTo("positions has 4 numbers, which is not 3 a vertex"));
             Assert.That(ModelBridge.SetMeshOnce(model, null, TwoTriangles, null, null, null, null, null), Is.EqualTo("positions are required"));
             Assert.That(ModelBridge.SetMeshOnce(model, Square, null, null, null, null, null, null), Is.EqualTo("indices are required"));
+            Assert.That(ModelBridge.SetMeshOnce(model, new uint[12], TwoTriangles, null, null, null, null, null), Is.EqualTo("positions are a UInt32[]; give a Float32Array"));
+            Assert.That(ModelBridge.SetMeshOnce(model, Square, Square, null, null, null, null, null), Is.EqualTo("indices are a Single[]; give a Uint32Array or a Uint16Array"));
+            Assert.That(ModelBridge.SetMeshOnce(model, Square, new[] { 0, 1, -2 }, null, null, null, null, null), Does.StartWith("index 2 is -2, and there are"));
             Assert.That(ModelBridge.SetMeshOnce(model, Square, TwoTriangles, null, null, null, null, null), Is.Empty);
             Assert.That(ModelBridge.SetMeshOnce(model, Square, TwoTriangles, null, null, null, null, null), Does.Contain("with SetMesh"));
             Assert.That(ModelBridge.SetMeshOnce(-1, null, null, null, null, null, null, null), Is.EqualTo("there is no mesh model -1"), "how onejs-play asks whether it is here");

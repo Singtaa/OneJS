@@ -1539,6 +1539,18 @@ into the managed array. A view (`subarray`) brings only its own elements; a
 detached one arrives empty; a `DataView` is not a typed array and crosses as an
 object. A typed array a JS callback returns to C# arrives the same way.
 
+A method that only reads the numbers can take a `TypedArrayView` instead of an array:
+it points at the bytes where they are, so C# copies nothing, and throws if it is read
+after the method returns. Use it for big arrays. A `float[]` is garbage as soon as the
+method ends, and in a browser garbage waits for the frame to end and grows a C# heap
+that never shrinks. Once one overload of a name takes a view, all its overloads get views.
+
+```csharp
+public static void Fill(int id, TypedArrayView positions) {
+    ReadOnlySpan<Vector3> at = positions.As<Vector3>(); // a Float32Array, three numbers a Vector3
+}
+```
+
 **Supported object array mappings**:
 | JS Object Shape | C# Type |
 |-----------------|---------|

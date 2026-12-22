@@ -527,7 +527,8 @@ namespace OneJS.Models {
             WriteMesh(model, new MeshStreams {
                 positions = positions, normals = normals, uvs = uvs,
                 hasPositions = positions != null, hasNormals = normals != null, hasUvs = uvs != null,
-                indices = indices, colors = colors, weights = weights, sway = sway,
+                hasColors = colors != null, hasWeights = weights != null, hasSway = sway != null,
+                indices = Indices.Of(indices), colors = colors, weights = weights, sway = sway,
             }, false);
 
         /// <summary>
@@ -536,34 +537,77 @@ namespace OneJS.Models {
         /// readable, which is a second and a third copy in memory (in a browser, in the 2 GB the
         /// whole game has). This one uploads the Mesh and lets both go.
         ///
-        /// It takes the streams SetMesh does, all as flat numbers, so nothing repacks them on the
-        /// way in. A SetMesh after it works, and has to bring every stream the model was made with,
+        /// It takes the streams SetMesh does, all as flat numbers read where JavaScript has them
+        /// (TypedArrayView), so a level's meshes made in one frame leave no garbage. A SetMesh after it works, and has to bring every stream the model was made with,
         /// and its indices, even when the number of vertices stays: it says which one is missing.
         /// From then on the model keeps what SetMesh keeps. A bake reads the triangles back
         /// (LightMesh), so a model baked into is given them again with SetMesh first; onejs-play
         /// does both from the arrays it holds. "" when it took them, or what was wrong.
         /// </summary>
-        public static string SetMeshOnce(int model, float[] positions, object indices, float[] normals, float[] colors, float[] uvs, float[] weights, float[] sway) {
+        public static string SetMeshOnce(int model, TypedArrayView positions, TypedArrayView indices, TypedArrayView normals, TypedArrayView colors, TypedArrayView uvs, TypedArrayView weights, TypedArrayView sway) {
             if (_models.TryGetValue(model, out var m) && m.built != null && m.built.written) return "SetMeshOnce gives a mesh its first vertices, and this one has some: give it others with SetMesh";
-            string problem = Whole("positions", positions, 3) ?? Whole("normals", normals, 3) ?? Whole("uvs", uvs, 2);
+            string problem = Numbers("positions", positions, 3) ?? Numbers("normals", normals, 3) ?? Numbers("uvs", uvs, 2)
+                ?? Numbers("colors", colors, 1) ?? Numbers("weights", weights, 1) ?? Numbers("sway", sway, 1);
             if (problem != null) return problem;
             return WriteMesh(model, new MeshStreams {
-                positions = MemoryMarshal.Cast<float, Vector3>(positions), normals = MemoryMarshal.Cast<float, Vector3>(normals), uvs = MemoryMarshal.Cast<float, Vector2>(uvs),
+                positions = Read<Vector3>(positions), normals = Read<Vector3>(normals), uvs = Read<Vector2>(uvs),
                 hasPositions = positions != null, hasNormals = normals != null, hasUvs = uvs != null,
-                indices = indices, colors = colors, weights = weights, sway = sway,
+                hasColors = colors != null, hasWeights = weights != null, hasSway = sway != null,
+                indices = Indices.Of(indices), colors = Read<float>(colors), weights = Read<float>(weights), sway = Read<float>(sway),
             }, true);
+
+            static ReadOnlySpan<T> Read<T>(TypedArrayView given) where T : unmanaged => given == null ? default : given.As<T>();
         }
 
-        static string Whole(string name, float[] numbers, int width) =>
-            numbers != null && numbers.Length % width != 0 ? $"{name} has {numbers.Length} numbers, which is not {width} a vertex" : null;
+        static string Numbers(string name, TypedArrayView given, int width) =>
+            given == null ? null
+            : given.ElementType != typeof(float) ? $"{name} are a {given.ElementType.Name}[]; give a Float32Array"
+            : given.Length % width != 0 ? $"{name} has {given.Length} numbers, which is not {width} a vertex" : null;
 
-        /// <summary>One set's arrays. A span cannot be null, so three say whether they were given.</summary>
+        /// <summary>One set's arrays. A span cannot be null, so each has a bool for whether it was given.</summary>
         ref struct MeshStreams {
             public ReadOnlySpan<Vector3> positions, normals;
             public ReadOnlySpan<Vector2> uvs;
-            public bool hasPositions, hasNormals, hasUvs;
-            public object indices;
-            public float[] colors, weights, sway;
+            public ReadOnlySpan<float> colors, weights, sway;
+            public bool hasPositions, hasNormals, hasUvs, hasColors, hasWeights, hasSway;
+            public Indices indices;
+        }
+
+        /// <summary>A set's indices, 16 bits each in `shorts` or 32 in `longs`.</summary>
+        ref struct Indices {
+            public bool given, narrow, signed;
+            public ReadOnlySpan<ushort> shorts;
+            public ReadOnlySpan<uint> longs;
+            /// <summary>What they were, when that is no indices.</summary>
+            public string wrong;
+            public int Length => narrow ? shorts.Length : longs.Length;
+
+            // By the exact type: the CLR lets an int[] pass `is uint[]` (and a uint[] `is int[]`),
+            // which would read a negative index as four billion.
+            public static Indices Of(object indices) {
+                if (indices == null) return default;
+                var type = indices.GetType();
+                if (type == typeof(uint[])) return Of((TypedArrayView)(uint[])indices);
+                if (type == typeof(int[])) return Of((TypedArrayView)(int[])indices);
+                if (type == typeof(ushort[])) return Of((TypedArrayView)(ushort[])indices);
+                return new Indices { given = true, wrong = type.Name };
+            }
+
+            public static Indices Of(TypedArrayView indices) {
+                if (indices == null) return default;
+                var type = indices.ElementType;
+                if (type == typeof(ushort)) return new Indices { given = true, narrow = true, shorts = indices.As<ushort>() };
+                if (type == typeof(uint) || type == typeof(int)) return new Indices { given = true, signed = type == typeof(int), longs = indices.As<uint>() };
+                return new Indices { given = true, wrong = type.Name + "[]" };
+            }
+
+            /// <summary>The first that is no vertex of `count`, or null.</summary>
+            public string Check(int count) {
+                for (int i = 0; i < shorts.Length; i++) if (shorts[i] >= count) return Past(i, shorts[i], count);
+                // A negative one reads as past two billion.
+                for (int i = 0; i < longs.Length; i++) if (longs[i] >= count) return Past(i, signed ? (int)longs[i] : longs[i], count);
+                return null;
+            }
         }
 
         const MeshUpdateFlags Quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
@@ -575,7 +619,8 @@ namespace OneJS.Models {
             if (!given.hasPositions) return "positions are required";
             var positions = given.positions;
             var indices = given.indices;
-            float[] colors = given.colors, weights = given.weights, sway = given.sway;
+            ReadOnlySpan<float> colors = given.colors, weights = given.weights, sway = given.sway;
+            bool hasColors = given.hasColors, hasWeights = given.hasWeights, hasSway = given.hasSway;
             int count = positions.Length;
             // Whether the last set's buffers and kept arrays are there to write into and fall back on.
             bool kept = b.written && !b.once;
@@ -587,35 +632,35 @@ namespace OneJS.Models {
             string problem = Stream("normals", given.hasNormals ? given.normals.Length : null, b.givesNormals, count, whole, when)
                 ?? Stream("uvs", given.hasUvs ? given.uvs.Length : null, b.givesUvs, count, whole, when);
             if (problem != null) return problem;
-            if (colors != null && !b.givesColors) return "this model was made without colors, so it takes none";
-            if (colors == null && b.givesColors && whole) return $"colors are required {when}";
-            int colorWidth = colors == null ? 0 : colors.Length == count * 4 ? 4 : colors.Length == count * 3 ? 3 : -1;
+            if (hasColors && !b.givesColors) return "this model was made without colors, so it takes none";
+            if (!hasColors && b.givesColors && whole) return $"colors are required {when}";
+            int colorWidth = !hasColors ? 0 : colors.Length == count * 4 ? 4 : colors.Length == count * 3 ? 3 : -1;
             if (colorWidth < 0) return $"colors has {colors.Length} numbers, which is neither 3 nor 4 a vertex for {count} vertices";
-            if (weights != null && !b.splat) return "this model has no splat, so it takes no weights";
-            if (weights == null && b.splat && whole) return $"weights are required {when}";
-            if (weights != null && weights.Length != count * b.layerCount) {
+            if (hasWeights && !b.splat) return "this model has no splat, so it takes no weights";
+            if (!hasWeights && b.splat && whole) return $"weights are required {when}";
+            if (hasWeights && weights.Length != count * b.layerCount) {
                 return $"weights has {weights.Length} numbers, and a splat of {b.layerCount} layers takes {b.layerCount} a vertex: {count * b.layerCount} for {count} vertices";
             }
-            if (sway != null && !b.sways) return "this model was made without sway, so it takes none";
-            if (sway == null && b.sways && whole) return $"sway is required {when}";
+            if (hasSway && !b.sways) return "this model was made without sway, so it takes none";
+            if (!hasSway && b.sways && whole) return $"sway is required {when}";
             int swayWidth = b.swayLayers ? 4 : 1;
-            if (sway != null && sway.Length != count * swayWidth) {
+            if (hasSway && sway.Length != count * swayWidth) {
                 return b.swayLayers
                     ? $"sway has {sway.Length} numbers, and a layered sway takes 4 a vertex (trunk, limb, leaf, phase): {count * 4} for {count} positions"
                     : $"there are {sway.Length} sways for {count} positions";
             }
 
             int indexCount;
-            if (indices == null) {
+            if (!indices.given) {
                 if (!kept) return b.once ? "indices are required again, since this mesh kept no copy of its first (SetMeshOnce)" : "indices are required";
                 indexCount = b.indexCount;
-            } else if (IsIndices(indices)) {
-                indexCount = ((Array)indices).Length;
+            } else if (indices.wrong != null) {
+                return $"indices are a {indices.wrong}; give a Uint32Array or a Uint16Array";
             } else {
-                return $"indices are a {indices.GetType().Name}; give a Uint32Array or a Uint16Array";
+                indexCount = indices.Length;
             }
             if (indexCount % 3 != 0) return $"there are {indexCount} indices, which is not three a triangle";
-            problem = indices == null ? Reach(b.indices, b.indexCount, count) : CheckIndices(indices, count);
+            problem = indices.given ? indices.Check(count) : Reach(b.indices, b.indexCount, count);
             if (problem != null) return problem;
 
             // Everything is valid: from here nothing returns early.
@@ -632,15 +677,15 @@ namespace OneJS.Models {
                 b.mesh.SetVertexBufferParams(b.vertexCapacity, b.layout);
             }
             var format = b.vertexCapacity > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
-            bool rewrite = indices != null;
+            bool rewrite = indices.given;
             if (indexCount > b.indexCapacity || format != b.format) {
                 b.indexCapacity = b.written ? Math.Max(indexCount, b.indexCapacity * 2) : indexCount;
                 b.format = format;
                 b.mesh.SetIndexBufferParams(b.indexCapacity, format);
                 rewrite = true;
             }
-            if (!once && indices != null) CopyIndices(b, indices, indexCount);
-            if (rewrite) UploadIndices(b.mesh, once ? indices : b.indices, indexCount, format);
+            if (!once && indices.given) CopyIndices(b, indices);
+            if (rewrite) UploadIndices(b.mesh, once ? indices : new Indices { longs = b.indices.AsSpan(0, indexCount) }, format);
 
             if (!b.sways) Upload(b.mesh, positions, 0);
             else if (b.swayLayers) {
@@ -648,7 +693,7 @@ namespace OneJS.Models {
                 var into = once ? scratch.AsSpan() : Room(ref b.positionSwayLayers, b.vertexCapacity);
                 for (int v = 0; v < count; v++) {
                     into[v].position = positions[v];
-                    if (sway != null) into[v].sway = new Vector4(sway[v * 4], sway[v * 4 + 1], sway[v * 4 + 2], sway[v * 4 + 3]);
+                    if (hasSway) into[v].sway = new Vector4(sway[v * 4], sway[v * 4 + 1], sway[v * 4 + 2], sway[v * 4 + 3]);
                 }
                 Upload<PositionSwayLayers>(b.mesh, into.Slice(0, count), 0);
             } else {
@@ -656,14 +701,14 @@ namespace OneJS.Models {
                 var into = once ? scratch.AsSpan() : Room(ref b.positionSway, b.vertexCapacity);
                 for (int v = 0; v < count; v++) {
                     into[v].position = positions[v];
-                    if (sway != null) into[v].sway = sway[v];
+                    if (hasSway) into[v].sway = sway[v];
                 }
                 Upload<PositionSway>(b.mesh, into.Slice(0, count), 0);
             }
             if (given.hasNormals) Upload(b.mesh, given.normals, 1);
             if (given.hasUvs) Upload(b.mesh, given.uvs, b.uvStream);
 
-            if (colors != null) {
+            if (hasColors) {
                 b.clearVertices = false;
                 for (int v = 3; colorWidth == 4 && v < colors.Length && !b.clearVertices; v += 4) b.clearVertices = colors[v] < 1;
             }
@@ -671,21 +716,21 @@ namespace OneJS.Models {
             // project needs them linear or they come out washed out.
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             if (b.splat) {
-                if (colors != null || weights != null || whole) {
+                if (hasColors || hasWeights || whole) {
                     using var scratch = Scratch<ColorWeights>(once ? count : 0);
                     var into = once ? scratch.AsSpan() : Room(ref b.colorWeights, b.vertexCapacity);
                     for (int v = 0; v < count; v++) {
-                        if (colors != null) into[v].color = VertexColor(colors, v * colorWidth, colorWidth, linear);
+                        if (hasColors) into[v].color = VertexColor(colors, v * colorWidth, colorWidth, linear);
                         // A splat made without colours draws them white, since GroundLit always reads them.
                         else if (!b.givesColors) into[v].color = Color.white;
-                        if (weights == null) continue;
+                        if (!hasWeights) continue;
                         var w = Vector4.zero;
                         for (int k = 0; k < b.layerCount; k++) w[k] = weights[v * b.layerCount + k];
                         into[v].weights = w;
                     }
                     Upload<ColorWeights>(b.mesh, into.Slice(0, count), b.colorStream);
                 }
-            } else if (colors != null) {
+            } else if (hasColors) {
                 using var scratch = Scratch<Color>(count);
                 var into = scratch.AsSpan();
                 for (int v = 0; v < count; v++) into[v] = VertexColor(colors, v * colorWidth, colorWidth, linear);
@@ -743,7 +788,7 @@ namespace OneJS.Models {
             return mesh;
         }
 
-        static Color VertexColor(float[] colors, int at, int width, bool linear) {
+        static Color VertexColor(ReadOnlySpan<float> colors, int at, int width, bool linear) {
             var c = new Color(colors[at], colors[at + 1], colors[at + 2], width == 4 ? colors[at + 3] : 1);
             return linear ? c.linear : c;
         }
@@ -776,22 +821,19 @@ namespace OneJS.Models {
             return view;
         }
 
-        // The first `n` indices, as they are where the mesh takes their width and at its width where it does not.
-        static void UploadIndices(Mesh mesh, object indices, int n, IndexFormat format) {
-            bool narrow = indices.GetType() == typeof(ushort[]);
-            ReadOnlySpan<ushort> shorts = narrow ? (ushort[])indices : default;
-            ReadOnlySpan<uint> longs = narrow ? default : indices.GetType() == typeof(int[]) ? MemoryMarshal.Cast<int, uint>((int[])indices) : (uint[])indices;
+        // Indices, as they are where the mesh takes their width and at its width where it does not.
+        static void UploadIndices(Mesh mesh, Indices indices, IndexFormat format) {
             if (format == IndexFormat.UInt16) {
-                if (narrow) { UploadIndices(mesh, shorts.Slice(0, n)); return; }
-                using var scratch = Scratch<ushort>(n);
+                if (indices.narrow) { UploadIndices(mesh, indices.shorts); return; }
+                using var scratch = Scratch<ushort>(indices.Length);
                 var into = scratch.AsSpan();
-                for (int i = 0; i < n; i++) into[i] = (ushort)longs[i];
+                for (int i = 0; i < into.Length; i++) into[i] = (ushort)indices.longs[i];
                 UploadIndices<ushort>(mesh, into);
             } else {
-                if (!narrow) { UploadIndices(mesh, longs.Slice(0, n)); return; }
-                using var scratch = Scratch<uint>(n);
+                if (!indices.narrow) { UploadIndices(mesh, indices.longs); return; }
+                using var scratch = Scratch<uint>(indices.Length);
                 var into = scratch.AsSpan();
-                for (int i = 0; i < n; i++) into[i] = shorts[i];
+                for (int i = 0; i < into.Length; i++) into[i] = indices.shorts[i];
                 UploadIndices<uint>(mesh, into);
             }
         }
@@ -804,28 +846,6 @@ namespace OneJS.Models {
             return null;
         }
 
-        // By the exact type: the CLR lets an int[] pass `is uint[]` (and a uint[] `is int[]`), which
-        // would read a negative index as four billion.
-        static bool IsIndices(object indices) {
-            var type = indices.GetType();
-            return type == typeof(uint[]) || type == typeof(int[]) || type == typeof(ushort[]);
-        }
-
-        static string CheckIndices(object indices, int count) {
-            var type = indices.GetType();
-            if (type == typeof(uint[])) {
-                var u = (uint[])indices;
-                for (int i = 0; i < u.Length; i++) if (u[i] >= count) return Past(i, u[i], count);
-            } else if (type == typeof(int[])) {
-                var s = (int[])indices;
-                for (int i = 0; i < s.Length; i++) if (s[i] < 0 || s[i] >= count) return Past(i, s[i], count);
-            } else {
-                var h = (ushort[])indices;
-                for (int i = 0; i < h.Length; i++) if (h[i] >= count) return Past(i, h[i], count);
-            }
-            return null;
-        }
-
         // Indices kept from the last set, against a new number of vertices.
         static string Reach(uint[] kept, int n, int count) {
             for (int i = 0; i < n; i++) if (kept[i] >= count) return $"the indices kept from the last set reach vertex {kept[i]}, and there are {count} vertices now: give indices with them";
@@ -835,12 +855,10 @@ namespace OneJS.Models {
         static string Past(int at, long value, int count) =>
             $"index {at} is {value}, and there are {count} vertices (0 to {count - 1})";
 
-        static void CopyIndices(BuiltMesh b, object indices, int n) {
+        static void CopyIndices(BuiltMesh b, Indices indices) {
             if (b.indices.Length < b.indexCapacity) b.indices = new uint[b.indexCapacity];
-            var type = indices.GetType();
-            if (type == typeof(uint[])) Array.Copy((uint[])indices, b.indices, n);
-            else if (type == typeof(int[])) { var s = (int[])indices; for (int i = 0; i < n; i++) b.indices[i] = (uint)s[i]; }
-            else { var h = (ushort[])indices; for (int i = 0; i < n; i++) b.indices[i] = h[i]; }
+            if (!indices.narrow) indices.longs.CopyTo(b.indices);
+            else for (int i = 0; i < indices.shorts.Length; i++) b.indices[i] = indices.shorts[i];
         }
 
         static Bounds Measure(ReadOnlySpan<Vector3> positions) {

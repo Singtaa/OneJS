@@ -177,6 +177,8 @@ namespace OneJS {
             // Store context pointer for delegate wrapper creation
             var prevContext = _currentContextPtr;
             _currentContextPtr = ctxPtr;
+            // The typed arrays this call reads in place, over when it returns.
+            TypedArrayView[] views = null;
 
             try {
                 bool isStatic = reqPtr->isStatic != 0;
@@ -305,7 +307,12 @@ namespace OneJS {
 
                 if (argCount > 0 && argsPtr != null) {
                     for (int i = 0; i < argCount; i++) {
-                        args[i] = InteropValueToObject(argsPtr[i]);
+                        if (argsPtr[i].type == InteropType.TypedArray && type != null && reqPtr->callKind == InteropInvokeCallKind.Method && TakesViews(type, memberName, isStatic)) {
+                            views ??= new TypedArrayView[argCount];
+                            args[i] = views[i] = ViewTypedArray(argsPtr[i]);
+                        } else {
+                            args[i] = InteropValueToObject(argsPtr[i]);
+                        }
                     }
                 }
 
@@ -597,6 +604,7 @@ namespace OneJS {
             } finally {
                 // Restore previous context pointer
                 _currentContextPtr = prevContext;
+                if (views != null) foreach (var v in views) v?.End();
             }
         }
 
@@ -1009,6 +1017,29 @@ namespace OneJS {
                     return floats;
                 }
             }
+        }
+
+        /// <summary>
+        /// A JS typed array as a view of the bytes it arrived in, for a method that takes one. A kind
+        /// C# has no type for (a Float16Array), or a malformed one, comes as TypedArrayToObject has it.
+        /// </summary>
+        static TypedArrayView ViewTypedArray(in InteropValue v) {
+            var type = v.taKind switch {
+                TypedArrayKind.Uint8Clamped or TypedArrayKind.Uint8 => typeof(byte),
+                TypedArrayKind.Int8 => typeof(sbyte),
+                TypedArrayKind.Int16 => typeof(short),
+                TypedArrayKind.Uint16 => typeof(ushort),
+                TypedArrayKind.Int32 => typeof(int),
+                TypedArrayKind.Uint32 => typeof(uint),
+                TypedArrayKind.BigInt64 => typeof(long),
+                TypedArrayKind.BigUint64 => typeof(ulong),
+                TypedArrayKind.Float32 => typeof(float),
+                TypedArrayKind.Float64 => typeof(double),
+                _ => null,
+            };
+            int size = TypedArrayElementSize(v.taKind);
+            if (type == null || v.taByteLength < 0 || v.taByteLength % size != 0 || (v.taByteLength > 0 && v.taData == IntPtr.Zero)) return TypedArrayToObject(v) as float[];
+            return new TypedArrayView(v.taData, v.taByteLength, size, type);
         }
 
         static int TypedArrayElementSize(TypedArrayKind kind) {
