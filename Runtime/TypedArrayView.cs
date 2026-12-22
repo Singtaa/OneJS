@@ -35,6 +35,7 @@ namespace OneJS {
             ElementType = array.GetType().GetElementType();
         }
 
+        public static implicit operator TypedArrayView(byte[] array) => array == null ? null : new TypedArrayView(array);
         public static implicit operator TypedArrayView(float[] array) => array == null ? null : new TypedArrayView(array);
         public static implicit operator TypedArrayView(uint[] array) => array == null ? null : new TypedArrayView(array);
         public static implicit operator TypedArrayView(int[] array) => array == null ? null : new TypedArrayView(array);
@@ -47,6 +48,7 @@ namespace OneJS {
         public unsafe ReadOnlySpan<T> As<T>() where T : unmanaged {
             if (_over) throw new InvalidOperationException("a TypedArrayView is readable until the method it was given to returns: copy what is to be kept");
             if (_array == null) return new ReadOnlySpan<T>((void*)_data, _bytes / sizeof(T));
+            if (ElementType == typeof(byte)) return MemoryMarshal.Cast<byte, T>((byte[])_array);
             if (ElementType == typeof(float)) return MemoryMarshal.Cast<float, T>((float[])_array);
             if (ElementType == typeof(uint)) return MemoryMarshal.Cast<uint, T>((uint[])_array);
             if (ElementType == typeof(int)) return MemoryMarshal.Cast<int, T>((int[])_array);

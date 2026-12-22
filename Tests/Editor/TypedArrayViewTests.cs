@@ -96,6 +96,9 @@ namespace OneJS.Tests {
             Assert.That(TypedArrayViewReader.kept.As<int>()[0], Is.EqualTo(-1));
             TypedArrayViewReader.Keep(new ushort[] { 9 });
             Assert.That(TypedArrayViewReader.kept.As<ushort>()[0], Is.EqualTo(9));
+            TypedArrayViewReader.Keep(new byte[] { 0, 0, 128, 63 });
+            Assert.That(TypedArrayViewReader.kept.As<byte>()[2], Is.EqualTo(128));
+            Assert.That(TypedArrayViewReader.kept.As<float>()[0], Is.EqualTo(1f));
             TypedArrayViewReader.Keep((float[])null);
             Assert.That(TypedArrayViewReader.kept, Is.Null);
         }

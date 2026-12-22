@@ -1,6 +1,7 @@
 #if ONEJS_ASSETBUNDLE
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ namespace OneJS.Models {
 
         sealed class Pack {
             public AssetBundle bundle;
+            public string file;
             public Texture2D[] textures;
             public HashSet<Texture2D> pictures;
             public int users;
@@ -24,18 +26,23 @@ namespace OneJS.Models {
             public void Release() {
                 if (--users > 0) return;
                 foreach (var picture in pictures) _packedTextureOwners.Remove(picture);
-                bundle.Unload(true);
+                Close();
+            }
+
+            public void Close() {
+                if (bundle != null) bundle.Unload(true);
+                File.Delete(file);
             }
         }
 
         public static int ModelPackVersion => 1;
 
         /// <summary>Loads the requested model handles in ID order.</summary>
-        public static async Task<string> LoadModelPack(byte[] bytes, string directory) =>
+        public static async Task<string> LoadModelPack(TypedArrayView bytes, string directory) =>
             (await ReadModelPack(bytes, directory, "")).models;
 
         /// <summary>Loads the requested models and textures as a unit, returning model handles and the texture directory handle.</summary>
-        public static async Task<string> LoadModelPackAssets(byte[] bytes, string directory, string textureDirectory) {
+        public static async Task<string> LoadModelPackAssets(TypedArrayView bytes, string directory, string textureDirectory) {
             var loaded = await ReadModelPack(bytes, directory, textureDirectory);
             return $"{loaded.models};{loaded.textures}";
         }
@@ -62,21 +69,45 @@ namespace OneJS.Models {
             return ids;
         }
 
-        static async Task<(string models, int textures)> ReadModelPack(byte[] bytes, string directory, string textureDirectory) {
+        /// <summary>
+        /// The pack as a file, there while its bundle is open. A browser keeps files outside the 2 GB the
+        /// game has, where a bundle opened from memory is in it twice: the array it came in and Unity's
+        /// own copy.
+        /// </summary>
+        static string WritePackFile(TypedArrayView bytes) {
+            var path = Path.Combine(Application.temporaryCachePath, $"model-pack-{Guid.NewGuid():N}");
+            try {
+                using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1);
+                var data = bytes.As<byte>();
+                file.SetLength(data.Length);
+                // A piece at a time through one array: a stream copies a span whole before writing it.
+                var piece = new byte[Math.Min(data.Length, 1 << 20)];
+                for (int at = 0; at < data.Length; at += piece.Length) {
+                    var part = data.Slice(at, Math.Min(piece.Length, data.Length - at));
+                    part.CopyTo(piece);
+                    file.Write(piece, 0, part.Length);
+                }
+                return path;
+            } catch {
+                File.Delete(path);
+                throw;
+            }
+        }
+
+        static async Task<(string models, int textures)> ReadModelPack(TypedArrayView bytes, string directory, string textureDirectory) {
             var ids = ReadPackIds(directory, "model");
             var textureIds = ReadPackIds(textureDirectory, "texture");
             if (ids.Length + textureIds.Length == 0) throw new ArgumentException("a model pack needs at least one model or texture ID");
 
             int generation = _generation;
             var defer = LoadAgent();
-            var bundleLoad = AssetBundle.LoadFromMemoryAsync(bytes);
-            await Awaitable.FromAsyncOperation(bundleLoad);
-            var bundle = bundleLoad.assetBundle;
-            if (bundle == null) throw new ArgumentException("could not open the Unity model pack for this platform");
-
             var templates = new List<Model>(ids.Length);
-            var pack = new Pack { bundle = bundle, textures = new Texture2D[textureIds.Length], pictures = new HashSet<Texture2D>() };
+            var pack = new Pack { file = WritePackFile(bytes), textures = new Texture2D[textureIds.Length], pictures = new HashSet<Texture2D>() };
             try {
+                var bundleLoad = AssetBundle.LoadFromFileAsync(pack.file);
+                await Awaitable.FromAsyncOperation(bundleLoad);
+                var bundle = pack.bundle = bundleLoad.assetBundle;
+                if (bundle == null) throw new ArgumentException("could not open the Unity model pack for this platform");
                 CheckModelGeneration(generation);
                 if (bundle.isStreamedSceneAssetBundle) throw new ArgumentException("a model pack must contain assets");
                 foreach (var id in ids) {
@@ -108,7 +139,7 @@ namespace OneJS.Models {
                 CheckModelGeneration(generation);
             } catch {
                 foreach (var template in templates) Free(template);
-                bundle.Unload(true);
+                pack.Close();
                 throw;
             }
 
