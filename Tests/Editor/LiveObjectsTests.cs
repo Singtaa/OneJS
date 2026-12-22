@@ -39,6 +39,26 @@ namespace OneJS.Tests {
         }
 
         [Test]
+        public void AClip_IsCountedByName_WithNoBytes() {
+            var before = LiveObjects.Count(All);
+            var moves = new AnimationClip { name = "live moves" };
+            var sound = AudioClip.Create("live sound", 100, 1, 44100, false);
+            try {
+                var with = LiveObjects.Count(All);
+                Assert.That(with.animationClips.count, Is.EqualTo(before.animationClips.count + 1));
+                Assert.That(with.audioClips.count, Is.EqualTo(before.audioClips.count + 1));
+                Assert.That(Named(with.animationClips, "live moves").heapBytes, Is.Zero);
+                Assert.That(Named(with.audioClips, "live sound").count, Is.EqualTo(1));
+            } finally {
+                Object.DestroyImmediate(moves);
+                Object.DestroyImmediate(sound);
+            }
+            var after = LiveObjects.Count(All);
+            Assert.That(after.animationClips.count, Is.EqualTo(before.animationClips.count));
+            Assert.That(after.audioClips.count, Is.EqualTo(before.audioClips.count));
+        }
+
+        [Test]
         public void ATexture_CountsEveryMip_AndIsNamedByItsSizeWhenItHasNoName() {
             var before = LiveObjects.Count(All);
             var plain = new Texture2D(64, 32, TextureFormat.RGBA32, false);

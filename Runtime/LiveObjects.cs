@@ -57,6 +57,8 @@ namespace OneJS {
             public Kind meshes, textures, renderTextures, materials, gameObjects;
             /// <summary>The compute buffers a script made and has not disposed.</summary>
             public Kind buffers;
+            /// <summary>How many clips are loaded, by name. Unity has no size for one, so their bytes are 0.</summary>
+            public Kind animationClips, audioClips;
             public Handles handles;
             public Heap heap;
         }
@@ -80,6 +82,8 @@ namespace OneJS {
                 materials = All<Material>(largest, m => m.shader != null ? m.shader.name : m.name, _ => 0, _ => false),
                 gameObjects = All<GameObject>(largest, g => g.name, _ => 0, _ => false),
                 buffers = new Kind { count = buffers, gpuBytes = bufferBytes, largest = Array.Empty<Entry>() },
+                animationClips = All<AnimationClip>(largest, c => c.name, _ => 0, _ => false),
+                audioClips = All<AudioClip>(largest, c => c.name, _ => 0, _ => false),
                 handles = handles,
                 heap = new Heap {
                     engineUsed = Profiler.GetTotalAllocatedMemoryLong(),
