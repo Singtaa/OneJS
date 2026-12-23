@@ -15,17 +15,24 @@ namespace OneJS.Models {
         static readonly Regex PackedModelId = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9_-]*\z");
         static readonly Dictionary<Texture, Pack> _packedTextureOwners = new();
         static readonly Dictionary<int, Pack> _packTextures = new();
+        // By every handle a pack gave out: its models' and its texture directory's.
+        static readonly Dictionary<int, Pack> _packs = new();
 
         sealed class Pack {
             public AssetBundle bundle;
             public string file;
             public Texture2D[] textures;
             public HashSet<Texture2D> pictures;
+            public int[] models;
+            // Its texture directory's handle, 0 without one.
+            public int directory;
             public int users;
 
             public void Release() {
                 if (--users > 0) return;
                 foreach (var picture in pictures) _packedTextureOwners.Remove(picture);
+                foreach (var model in models) _packs.Remove(model);
+                _packs.Remove(directory);
                 Close();
             }
 
@@ -54,6 +61,31 @@ namespace OneJS.Models {
         /// <summary>Releases the scene's lease on this texture directory.</summary>
         public static void UnloadModelPackTextures(int handle) {
             if (_packTextures.Remove(handle, out var pack)) pack.Release();
+        }
+
+        /// <summary>
+        /// Frees a whole pack, named by any handle it gave out: its models and its texture directory
+        /// together, and with them its bundle. While the scene still uses any of it nothing is freed,
+        /// and the answer says what does; "" when it was freed or was already gone.
+        /// </summary>
+        public static string UnloadModelPack(int handle) {
+            if (!_packs.TryGetValue(handle, out var pack)) return "";
+            var use = UseOf(pack);
+            if (use != "") return use;
+            foreach (var model in pack.models) if (_models.Remove(model, out var m)) Free(m);
+            UnloadModelPackTextures(pack.directory);
+            return "";
+        }
+
+        static string UseOf(Pack pack) {
+            bool Holds(int model) => Array.IndexOf(pack.models, model) >= 0;
+            int bodies = _actors.Values.Count(a => Holds(a.model));
+            if (bodies > 0) return bodies == 1 ? "a body of it is in the scene" : $"{bodies} bodies of it are in the scene";
+            if (pack.models.Any(Scatters)) return "a scatter draws one of its models";
+            if (_models.Any(other => Holds(other.Value.clipsFrom) && !Holds(other.Key))) return "another model plays its clips";
+            // Past its own models and directory, a pack's users are the materials that wear its pictures.
+            int own = pack.models.Count(_models.ContainsKey) + (_packTextures.ContainsKey(pack.directory) ? 1 : 0);
+            return pack.users > own ? "another body wears one of its pictures" : "";
         }
 
         static void ReleasePackTextures() {
@@ -155,6 +187,10 @@ namespace OneJS.Models {
                 textures = ++_next;
                 _packTextures.Add(textures, pack);
             }
+            pack.models = handles;
+            pack.directory = textures;
+            foreach (var handle in handles) _packs.Add(handle, pack);
+            if (textures != 0) _packs.Add(textures, pack);
             pack.users = templates.Count + (textures == 0 ? 0 : 1);
             foreach (var picture in pack.pictures) _packedTextureOwners.Add(picture, pack);
             return (string.Join(",", handles), textures);
