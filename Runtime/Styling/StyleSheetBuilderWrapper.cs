@@ -12,6 +12,22 @@ namespace OneJS.CustomStyleSheets {
         readonly Type _builderType;
         object _instance;
 
+        // Every member is looked up once, by its exact parameter types. Type.InvokeMember looks it up again and binds
+        // the arguments at every call, and a sheet calls the builder several times for each rule and each property: in
+        // a WebGL build that was a large part of a compile's time.
+        readonly MethodInfo _buildTo;
+        readonly MethodInfo _beginRule;
+        readonly MethodInfo _endRule;
+        readonly MethodInfo _beginComplexSelector;
+        readonly MethodInfo _addSimpleSelector;
+        readonly MethodInfo _beginProperty;
+        readonly MethodInfo _endProperty;
+        readonly MethodInfo _addCommaSeparator;
+        readonly FieldInfo _dimensionValue;
+        readonly FieldInfo _dimensionUnit;
+        readonly FieldInfo _selectorPartValue;
+        readonly FieldInfo _selectorPartType;
+
         // Cached MethodInfo for frequently called methods
         MethodInfo _addValueFloat;
         MethodInfo _addValueColor;
@@ -43,7 +59,21 @@ namespace OneJS.CustomStyleSheets {
             _styleSelectorPartType = RequireType(assembly, "UnityEngine.UIElements.StyleSelectorPart");
             _styleSelectorRelationshipType = RequireType(assembly, "UnityEngine.UIElements.StyleSelectorRelationship");
 
-            // Cache method references
+            // Cache member references. One that is missing is reported by Call and Set, when a sheet needs it: this
+            // constructor runs with the bridge's, where a throw would take the whole UI down instead of one sheet.
+            _buildTo = _builderType.GetMethod("BuildTo", new[] { typeof(StyleSheet) });
+            _beginRule = _builderType.GetMethod("BeginRule", new[] { typeof(int) });
+            _endRule = _builderType.GetMethod("EndRule", Type.EmptyTypes);
+            _beginComplexSelector = _builderType.GetMethod("BeginComplexSelector", new[] { typeof(int) });
+            _addSimpleSelector = _builderType.GetMethod("AddSimpleSelector",
+                new[] { _styleSelectorPartType.MakeArrayType(), _styleSelectorRelationshipType });
+            _beginProperty = _builderType.GetMethod("BeginProperty", new[] { typeof(string), typeof(int) });
+            _endProperty = _builderType.GetMethod("EndProperty", Type.EmptyTypes);
+            _addCommaSeparator = _builderType.GetMethod("AddCommaSeparator", Type.EmptyTypes);
+            _dimensionValue = _dimensionType.GetField("value");
+            _dimensionUnit = _dimensionType.GetField("unit");
+            _selectorPartValue = _styleSelectorPartType.GetField("m_Value", BindingFlags.NonPublic | BindingFlags.Instance);
+            _selectorPartType = _styleSelectorPartType.GetField("m_Type", BindingFlags.NonPublic | BindingFlags.Instance);
             _addValueFloat = _builderType.GetMethod("AddValue", new[] { typeof(float) });
             _addValueColor = _builderType.GetMethod("AddValue", new[] { typeof(Color) });
             _addValueObject = _builderType.GetMethod("AddValue", new[] { typeof(UnityEngine.Object) });
@@ -88,6 +118,16 @@ namespace OneJS.CustomStyleSheets {
             return t;
         }
 
+        object Call(MethodInfo method, string name, params object[] args) {
+            if (method == null) throw new MissingMethodException(_builderType.FullName, name);
+            return method.Invoke(_instance, args);
+        }
+
+        static void Set(FieldInfo field, Type type, string name, object target, object value) {
+            if (field == null) throw new MissingFieldException(type.FullName, name);
+            field.SetValue(target, value);
+        }
+
         // Unity 6.7 stamps each StyleSheet with its serialization layout and checks the
         // stamp the first time a panel matches against the sheet, logging "imported with
         // an older serialization layout (stamp 0)" for one without it. The importer
@@ -104,9 +144,7 @@ namespace OneJS.CustomStyleSheets {
             ?.GetGetMethod(true);
 
         public void BuildTo(StyleSheet styleSheet) {
-            _builderType.InvokeMember("BuildTo",
-                BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
-                null, _instance, new object[] { styleSheet });
+            Call(_buildTo, "BuildTo", styleSheet);
 
             if (_setSerializationLayoutHash != null && _getCurrentSerializationLayoutHash != null) {
                 _setSerializationLayoutHash.Invoke(styleSheet,
@@ -115,21 +153,15 @@ namespace OneJS.CustomStyleSheets {
         }
 
         public void BeginRule(int line) {
-            _builderType.InvokeMember("BeginRule",
-                BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
-                null, _instance, new object[] { line });
+            Call(_beginRule, "BeginRule", line);
         }
 
         public void EndRule() {
-            _builderType.InvokeMember("EndRule",
-                BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
-                null, _instance, new object[] { });
+            Call(_endRule, "EndRule");
         }
 
         public IDisposable BeginComplexSelector(int specificity) {
-            return (IDisposable)_builderType.InvokeMember("BeginComplexSelector",
-                BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
-                null, _instance, new object[] { specificity });
+            return (IDisposable)Call(_beginComplexSelector, "BeginComplexSelector", specificity);
         }
 
         public void AddSimpleSelector(SelectorPart[] parts, SelectorRelationship relationship) {
@@ -137,34 +169,24 @@ namespace OneJS.CustomStyleSheets {
             var partArray = Array.CreateInstance(_styleSelectorPartType, parts.Length);
             for (int i = 0; i < parts.Length; i++) {
                 var part = Activator.CreateInstance(_styleSelectorPartType);
-                _styleSelectorPartType.GetField("m_Value", BindingFlags.NonPublic | BindingFlags.Instance)
-                    .SetValue(part, parts[i].Value);
-                _styleSelectorPartType.GetField("m_Type", BindingFlags.NonPublic | BindingFlags.Instance)
-                    .SetValue(part, (int)parts[i].Type);
+                Set(_selectorPartValue, _styleSelectorPartType, "m_Value", part, parts[i].Value);
+                Set(_selectorPartType, _styleSelectorPartType, "m_Type", part, (int)parts[i].Type);
                 partArray.SetValue(part, i);
             }
 
-            var method = _builderType.GetMethod("AddSimpleSelector",
-                new[] { _styleSelectorPartType.MakeArrayType(), _styleSelectorRelationshipType });
-            method.Invoke(_instance, new object[] { partArray, (int)relationship });
+            Call(_addSimpleSelector, "AddSimpleSelector", partArray, (int)relationship);
         }
 
         public void BeginProperty(string name, int line) {
-            _builderType.InvokeMember("BeginProperty",
-                BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
-                null, _instance, new object[] { name, line });
+            Call(_beginProperty, "BeginProperty", name, line);
         }
 
         public void EndProperty() {
-            _builderType.InvokeMember("EndProperty",
-                BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
-                null, _instance, new object[] { });
+            Call(_endProperty, "EndProperty");
         }
 
         public void AddCommaSeparator() {
-            _builderType.InvokeMember("AddCommaSeparator",
-                BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
-                null, _instance, new object[] { });
+            Call(_addCommaSeparator, "AddCommaSeparator");
         }
 
         public void AddValue(float value) {
@@ -181,8 +203,8 @@ namespace OneJS.CustomStyleSheets {
 
         public void AddValue(float value, DimensionUnit unit) {
             var dimension = Activator.CreateInstance(_dimensionType);
-            _dimensionType.GetField("value").SetValue(dimension, value);
-            _dimensionType.GetField("unit").SetValue(dimension, (int)unit);
+            Set(_dimensionValue, _dimensionType, "value", dimension, value);
+            Set(_dimensionUnit, _dimensionType, "unit", dimension, (int)unit);
             _addValueDimension.Invoke(_instance, new object[] { dimension });
         }
 
