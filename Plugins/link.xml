@@ -11,6 +11,9 @@
     <assembly fullname="UnityEngine.UIElementsModule">
         <type fullname="UnityEngine.UIElements.StyleSheets.StyleSheetBuilder" preserve="all"/>
         <type fullname="UnityEngine.UIElements.StyleSheets.Dimension" preserve="all"/>
+        <!-- What resource() compiles to from Unity 6.5, built by reflection. Without its
+             constructor a sheet that uses resource() throws in a player and is lost whole. -->
+        <type fullname="UnityEngine.UIElements.StyleSheets.ResolvedResourcePath" preserve="all"/>
         <type fullname="UnityEngine.UIElements.StyleValueKeyword" preserve="all"/>
         <type fullname="UnityEngine.UIElements.StyleValueType" preserve="all"/>
         <type fullname="UnityEngine.UIElements.StyleValueFunction" preserve="all"/>

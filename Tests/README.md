@@ -92,6 +92,7 @@ EditMode (`Tests/Editor/`):
 | `CsPathMissTests.cs` | A missing static member of a known type reads undefined, once per path; nested generics, a namespace under a same-named type (`CsPathMissFixtures.cs`), nested types and enums still resolve. Its explicit benchmark times hits, misses and the index build |
 | `StyleBridgeTests.cs` | One warning per unknown style key or unreadable filter; a null value clears the inline value |
 | `UssFilterTests.cs` | Without Unity's filter function table (a stripped build missing `link.xml`), inline filter names still resolve exactly as that table resolves them, with one warning |
+| `LinkXmlTests.cs` | Every Unity type `Runtime/Styling` looks up by name is kept by `Plugins/link.xml`, so a stripped player still has it |
 | `UssCompilerDiagnosticsTests.cs` | Diagnostics for typo'd USS properties, and the reflected property table |
 | `JsLogSeverityTests.cs` | Splitting and routing of the console level the bootstrap encodes |
 | `InputBridgeNamingTests.cs` | The retired `GetKeyDown` names stay deprecated |
