@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.LowLevel;
+using UnityEngine.PlayerLoop;
 
 namespace OneJS.ShaderFX {
     /// <summary>
@@ -36,9 +38,71 @@ namespace OneJS.ShaderFX {
         /// Raised once a frame, just before the effects draw, for whatever renders a picture
         /// they read: the 3D scene's camera, while a program reads the scene. Rendered here, a
         /// program reads this frame's picture; rendered by Unity after Update, it would read
-        /// the last one.
+        /// the last one. A picture of things Unity poses after Update also needs
+        /// <see cref="DrawAfterPoses"/>.
         /// </summary>
         public static event Action BeforeDraw;
+
+        /// <summary>The player loop entry the late draw runs from.</summary>
+        struct LateDraw { }
+
+        static bool s_AfterPoses;
+        // The frame whose tick waits for LateDraw, or -1, and how far the effects' clock moved in it.
+        static int s_DueFrame = -1;
+        static float s_DueDt;
+
+        /// <summary>
+        /// While on, in play mode, a frame's effects draw at the end of that frame, just before
+        /// Unity renders it, rather than in the Update that ticks them: Unity plays the legacy
+        /// animations after every Update and deforms the CPU's skins after every LateUpdate, so
+        /// only there is a picture they read of this frame. Off, effects draw as they tick.
+        /// </summary>
+        internal static bool DrawAfterPoses {
+            get => s_AfterPoses;
+            set {
+                if (s_AfterPoses == value) return;
+                s_AfterPoses = value;
+                if (value) HookLateDraw();
+                else UnhookLateDraw();
+            }
+        }
+
+        // An offline renderer draws the panel itself right after its tick, and edit mode has no
+        // frame end to wait for.
+        static bool WaitsForPoses => s_AfterPoses && Application.isPlaying && !VirtualClock.IsActive;
+
+        static void HookLateDraw() {
+            var loop = PlayerLoop.GetCurrentPlayerLoop();
+            if (!EditPhase(ref loop, systems => {
+                systems.RemoveAll(s => s.type == typeof(LateDraw));
+                int at = systems.FindIndex(s => s.type == typeof(PostLateUpdate.FinishFrameRendering));
+                systems.Insert(at < 0 ? systems.Count : at, new PlayerLoopSystem { type = typeof(LateDraw), updateDelegate = DrawDue });
+            })) return;
+            PlayerLoop.SetPlayerLoop(loop);
+        }
+
+        // A frame still waiting is not drawn, and its time goes to the next draw.
+        static void UnhookLateDraw() {
+            s_DueFrame = -1;
+            var loop = PlayerLoop.GetCurrentPlayerLoop();
+            if (EditPhase(ref loop, systems => systems.RemoveAll(s => s.type == typeof(LateDraw)))) PlayerLoop.SetPlayerLoop(loop);
+        }
+
+        // False when this player's loop has no PostLateUpdate, which leaves the loop as it is.
+        static bool EditPhase(ref PlayerLoopSystem loop, Action<List<PlayerLoopSystem>> edit) {
+            int phase = loop.subSystemList == null ? -1 : Array.FindIndex(loop.subSystemList, s => s.type == typeof(PostLateUpdate));
+            if (phase < 0) return false;
+            var systems = new List<PlayerLoopSystem>(loop.subSystemList[phase].subSystemList ?? Array.Empty<PlayerLoopSystem>());
+            edit(systems);
+            loop.subSystemList[phase].subSystemList = systems.ToArray();
+            return true;
+        }
+
+        static void DrawDue() {
+            if (s_DueFrame < 0) return;
+            s_DueFrame = -1;
+            DrawEffects(0f);
+        }
 
         internal static void Register(ShaderEffectElement e) {
             if (s_Elements.Contains(e)) return;
@@ -73,6 +137,23 @@ namespace OneJS.ShaderFX {
             // hitch clamp would silently slow the effect at low frame rates.
             if (dt > 0.05f && !VirtualClock.IsActive) dt = 0.05f; // first tick / editor hitches
 
+            if (WaitsForPoses) {
+                // A tick still waiting from an earlier frame: something replaced the player loop and
+                // the hook with it. That frame is drawn now, a picture late, and the hook put back.
+                if (s_DueFrame >= 0 && s_DueFrame != Time.frameCount) {
+                    DrawDue();
+                    HookLateDraw();
+                }
+                s_DueFrame = Time.frameCount;
+                s_DueDt += dt;
+                return;
+            }
+            DrawEffects(dt);
+        }
+
+        static void DrawEffects(float dt) {
+            dt += s_DueDt;
+            s_DueDt = 0f;
             BeforeDraw?.Invoke();
             BeginDraw();
             for (int i = s_Elements.Count - 1; i >= 0; i--)
