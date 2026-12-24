@@ -5,7 +5,7 @@ metadata:
   asset: "OneJS"
   publisher: "DragonGround"
   asset-version: "3.9.23"
-  skill-version: "1.19.2"
+  skill-version: "1.20.0"
   unity: "6000.3+"
   render-pipelines: "Built-in, URP, HDRP"
   category: "tools/gui"
@@ -54,7 +54,7 @@ Or confirm on disk that one of these paths exists: `Assets/Singtaa/OneJS/` (Asse
 
 - Package Manager: `+` > **Add package from git URL** > `https://github.com/Singtaa/OneJS.git`
 - Clone: `git clone https://github.com/Singtaa/OneJS.git Assets/OneJS`
-- Asset Store: https://assetstore.unity.com/packages/tools/gui/onejs-221317 (bundles the runtime with premade themes and sample packs)
+- Asset Store: https://assetstore.unity.com/packages/tools/gui/onejs-221317 (the runtime with a demo scene, `Assets/Singtaa/Premade/Demo/PremadeDemo.unity`, and access to the finished themes at https://onejs.com/themes)
 
 ## Quick start
 
@@ -370,6 +370,7 @@ untested rather than guaranteed.
 | `onPlay()` / `onStop()` | JS exports | Play-mode lifecycle hooks, for logic that must not run during preview. |
 | `Tools/OneJS/Type Generator` | Menu | Opens the C# type declaration generator. |
 | `Tools/OneJS/Regenerate All Project Typings` | Menu | Regenerates `types/csharp.d.ts` for every OneJS project in the Unity project. |
+| `Tools/OneJS/Get Themes` | Menu | Opens https://onejs.com/themes. To add a theme yourself, follow https://onejs.com/themes/agents. |
 | `OneJS.Editor.ProjectSetup.GenerateTypings()` | Static method | The same from `-executeMethod`: types each runner from its listed assemblies, `Assembly-CSharp` when it lists none, plus any `-typingAssemblies A,B`, saves the list, throws when it wrote nothing. |
 
 Deeper reference, including every component and hook, lives at https://onejs.com/docs. Prefer reading it over guessing an API.

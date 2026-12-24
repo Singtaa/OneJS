@@ -49,6 +49,7 @@ Editor scripts for OneJS Unity integration.
 | Tools > OneJS > Regenerate All Project Typings | `TypeGenerator/TypeGeneratorService.cs` |
 | Tools > OneJS > Generate Shader Programs | `SLShaderGenerator.cs` |
 | Tools > OneJS > Install AI Skills | `AISkillsInstaller.cs` |
+| Tools > OneJS > Get Themes | `ThemesMenu.cs` |
 | Assets > Create > OneJS > Pack | `Runtime/Pack.cs` |
 
 ## JSRunnerEditor
