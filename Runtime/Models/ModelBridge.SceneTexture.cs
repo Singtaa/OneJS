@@ -13,7 +13,8 @@ namespace OneJS.Models {
         /// <summary>
         /// The scene as a texture, for a program to read (onejs-play's `scene.texture`): the first
         /// reader points the scene's camera at a screen-sized texture and renders it by hand just
-        /// before the effects draw each frame, so a program reads this frame's picture; the last
+        /// before the effects draw each frame, and has them draw once Unity has posed the frame's
+        /// bodies, so a program reads this frame's picture; the last
         /// <see cref="ReleaseSceneTexture"/> puts the camera back on the screen and frees the
         /// texture. Readers share one texture, resized in place when the screen changes, so a
         /// program's binding stays good.
@@ -42,6 +43,7 @@ namespace OneJS.Models {
                 _clear.depth = _camera.depth;
             }
             ShaderEffectBridge.BeforeDraw += RenderScene;
+            ShaderEffectBridge.DrawAfterPoses = true;
             return _sceneTexture;
         }
 
@@ -72,6 +74,7 @@ namespace OneJS.Models {
         internal static RenderTexture SceneTexture => _sceneTexture;
 
         static void StopSceneTexture(bool restoreCamera) {
+            ShaderEffectBridge.DrawAfterPoses = false;
             ShaderEffectBridge.BeforeDraw -= RenderScene;
             _sceneReaders = 0;
             if (restoreCamera && _camera != null) {
