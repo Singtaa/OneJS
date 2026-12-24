@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
@@ -1048,11 +1049,35 @@ namespace OneJS.Tests {
         public IEnumerator Typing_AnEmoji_ReachesJsWholeAndStaysWholeWhenWrittenBack() {
             // Unity types an emoji as two key events, one half of its surrogate pair each. Written
             // raw into the event's JSON a half is broken UTF-8, so both keys were lost to a parse
-            // error. The field's value holds a half between the two as well: no change is reported
-            // until the character is whole, since an app that writes back what it was told (a
-            // controlled input) would put a replacement character where the half was.
-            var root = _uiDocument.rootVisualElement;
-            int rootHandle = QuickJSNative.RegisterObject(root);
+            // error. The field itself waits for the second half, so no change ever holds one.
+            var field = MakeListeningField("field.value = e.value;");
+            yield return null;
+            yield return TypeInto(field, "a\ud83d\ude00b");
+
+            Assert.AreEqual("61 1f600 62", Codes("[globalThis.__typed]"), "The keys' characters, put together.");
+            Assert.AreEqual("61,61 1f600,61 1f600 62", Codes("globalThis.__changes"), "Every change, each with whole characters.");
+            Assert.AreEqual("a\ud83d\ude00b", field.value, "The field holds what was typed.");
+        }
+
+        [UnityTest]
+        public IEnumerator Typing_AnEmojiThatMaxLengthCutsInTwo_StillReportsTheFieldsValue() {
+            // Up to 6000.5 the cut leaves half a pair at the end of the value, from 6000.6 the emoji
+            // does not go in at all. Either way JS was last told what the field holds.
+            var field = MakeListeningField("");
+            field.maxLength = 2;
+            yield return null;
+            yield return TypeInto(field, "a\ud83d\ude00");
+
+            StringAssert.StartsWith("a", field.value, "Setup: the first letter should be in the field.");
+            Assert.LessOrEqual(field.value.Length, 2, "Setup: maxLength should hold.");
+            var units = string.Join(" ", field.value.Select(c => ((int)c).ToString("x")));
+            Assert.AreEqual(units, _bridge.Eval(
+                "globalThis.__changes.at(-1).split('').map((c) => c.charCodeAt(0).toString(16)).join(' ')"));
+        }
+
+        /// <summary>A TextField whose keys JS puts together in __typed and whose changes it lists in __changes.</summary>
+        TextField MakeListeningField(string onChange) {
+            int rootHandle = QuickJSNative.RegisterObject(_uiDocument.rootVisualElement);
             _bridge.Eval($@"
                 var root = __csHelpers.wrapObject('UnityEngine.UIElements.VisualElement', {rootHandle});
                 var field = new CS.UnityEngine.UIElements.TextField();
@@ -1063,32 +1088,33 @@ namespace OneJS.Tests {
                 __eventAPI.addEventListener(field, 'keydown', (e) => {{ globalThis.__typed += e.char; }});
                 __eventAPI.addEventListener(field, 'change', (e) => {{
                     globalThis.__changes.push(e.value);
-                    field.value = e.value;
+                    {onChange}
                 }});
             ");
-            yield return null;
-
             var field = QuickJSNative.GetObjectByHandle(int.Parse(_bridge.Eval("globalThis.__field.__csHandle"))) as TextField;
             Assert.IsNotNull(field, "TextField should resolve back to C#.");
+            return field;
+        }
+
+        /// <summary>Types the text into the field, one key event a frame for each UTF-16 unit, as Unity does.</summary>
+        IEnumerator TypeInto(TextField field, string text) {
             var inner = field.Q<TextElement>(className: "unity-text-element--inner-input-field-component");
             Assert.IsNotNull(inner, "Setup: the TextField's inner text element should be found by its USS class.");
             field.selectAllOnFocus = false;
             field.Focus();
             yield return null;
-
-            foreach (char c in "a\ud83d\ude00b") {
+            foreach (char c in text) {
                 using (var evt = KeyDownEvent.GetPooled(c, KeyCode.None, EventModifiers.None)) {
                     evt.target = inner;
-                    root.SendEvent(evt);
+                    _uiDocument.rootVisualElement.SendEvent(evt);
                 }
                 yield return null;
             }
-
-            const string codes = ".map((s) => Array.from(s, (c) => c.codePointAt(0).toString(16)).join(' ')).join()";
-            Assert.AreEqual("61 1f600 62", _bridge.Eval($"[globalThis.__typed]{codes}"), "The keys' characters, put together.");
-            Assert.AreEqual("61,61 1f600,61 1f600 62", _bridge.Eval($"globalThis.__changes{codes}"), "Every change, each with whole characters.");
-            Assert.AreEqual("a\ud83d\ude00b", field.value, "The field holds what was typed.");
         }
+
+        /// <summary>The code points of each string in a JS array: spaces between characters, commas between strings.</summary>
+        string Codes(string array) =>
+            _bridge.Eval($"{array}.map((s) => Array.from(s, (c) => c.codePointAt(0).toString(16)).join(' ')).join()");
 
         [UnityTest]
         public IEnumerator Focus_FocusOutBubblesToAncestor_SoAFocusScopeTrapHoldsFocus([Values] bool fastPath) {

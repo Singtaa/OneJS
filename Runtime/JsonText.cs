@@ -12,7 +12,7 @@ namespace OneJS {
         /// </summary>
         /// <remarks>
         /// Half of a surrogate pair goes as \uXXXX. C# holds one happily (an emoji is typed as two
-        /// key events, a half each), but UTF-8 cannot, so written raw it reached JS as broken bytes
+        /// key events, a half each, and a field's maxLength can cut one in two), but UTF-8 cannot, so written raw it reached JS as broken bytes
         /// and the whole event was lost to a parse error. A whole pair goes as it is.
         /// </remarks>
         internal static string Escape(string s) {
@@ -42,15 +42,6 @@ namespace OneJS {
                 }
             }
             return sb.ToString();
-        }
-
-        /// <summary>Whether the text holds half of a surrogate pair, as a field does between an emoji's two key events.</summary>
-        internal static bool HasHalfCharacter(string s) {
-            if (s == null) return false;
-            for (int i = 0; i < s.Length; i++) {
-                if (IsHalf(s, i)) return true;
-            }
-            return false;
         }
 
         static bool NeedsEscape(string s, int i) => s[i] < 32 || s[i] == '\\' || s[i] == '"' || IsHalf(s, i);

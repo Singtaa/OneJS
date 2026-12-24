@@ -839,9 +839,6 @@ namespace OneJS {
             // (ChangeEvent<float/int/bool>). Their internal text fields generate redundant
             // string change events that are expensive to dispatch via eval.
             if (e.target is BaseSlider<float> or BaseSlider<int> or Toggle) return;
-            // An emoji reaches the field as two key events, so its value holds half of one in between.
-            // The change is reported when the character is whole, as a browser reports it.
-            if (JsonText.HasHalfCharacter(e.newValue)) return;
             DispatchEvent("change", e.target, BuildChangeData($"\"{JsonText.Escape(e.newValue)}\""));
         }
 
@@ -1286,7 +1283,6 @@ namespace OneJS {
 
         void OnPerElementInput(InputEvent e) {
             if (!IsNewPerElementDispatch(e)) return;
-            if (JsonText.HasHalfCharacter(e.newData)) return; // as OnChangeString
             DispatchEvent("input", e.target,
                 "{\"value\":\"" + JsonText.Escape(e.newData ?? "") + "\",\"previousValue\":\"" + JsonText.Escape(e.previousData ?? "") + "\"}");
         }

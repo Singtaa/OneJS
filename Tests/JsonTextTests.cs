@@ -26,13 +26,5 @@ namespace OneJS.Tests {
         public void Escape_WritesWhatJsonAndUtf8Take(string text, string expected) {
             Assert.IsTrue(expected == JsonText.Escape(text));
         }
-
-        [Test]
-        public void HasHalfCharacter_FindsAPairWithOneSideMissing() {
-            Assert.IsFalse(JsonText.HasHalfCharacter(null));
-            Assert.IsFalse(JsonText.HasHalfCharacter("a\ud83d\ude00b"));
-            Assert.IsTrue(JsonText.HasHalfCharacter("a\ud83d"));
-            Assert.IsTrue(JsonText.HasHalfCharacter("\ude00b"));
-        }
     }
 }
