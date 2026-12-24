@@ -34,11 +34,13 @@ namespace OneJS.Tests.Models {
             Assert.That(clear.targetTexture, Is.Null, "it clears the screen");
             Assert.That(clear.clearFlags, Is.EqualTo(CameraClearFlags.SolidColor));
 
+            // Unity takes up the late draw's place in the player loop from the next frame on.
+            yield return null;
             ModelBridge.SetBackground(0, 1, 0);
             System.Threading.Thread.Sleep(2);
             ShaderEffectBridge.TickAll();
-            Assert.That(clear.backgroundColor, Is.EqualTo(ModelBridge.SceneCamera.backgroundColor), "it follows the background");
             yield return null;
+            Assert.That(clear.backgroundColor, Is.EqualTo(ModelBridge.SceneCamera.backgroundColor), "it follows the background");
 
             ModelBridge.ReleaseSceneTexture();
             yield return null;
