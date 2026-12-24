@@ -1,3 +1,11 @@
+# [2026-12-24] v3.9.23
+
+Stylesheets that load a font or an image with `resource()` keep their styles in built games on Unity 6.5 and later. Before this, such a stylesheet worked in the editor and lost every style in an IL2CPP build, the web included.
+
+- Stylesheets with `resource()` work in IL2CPP players on Unity 6.5 and later
+- USS compiles faster at runtime (thanks to Lucas)
+- A program that reads the 3D scene sees moving bodies where they stand in the same frame
+
 # [2026-12-21] v3.9.22
 
 Players are much smaller: a fresh template app on Windows adds 3.7 MB over an empty scene, down from 16.6 MB. Characters dressed in many skinned meshes stay on the GPU in large crowds.
