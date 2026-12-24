@@ -839,7 +839,10 @@ namespace OneJS {
             // (ChangeEvent<float/int/bool>). Their internal text fields generate redundant
             // string change events that are expensive to dispatch via eval.
             if (e.target is BaseSlider<float> or BaseSlider<int> or Toggle) return;
-            DispatchEvent("change", e.target, BuildChangeData($"\"{EscapeForJson(e.newValue)}\""));
+            // An emoji reaches the field as two key events, so its value holds half of one in between.
+            // The change is reported when the character is whole, as a browser reports it.
+            if (JsonText.HasHalfCharacter(e.newValue)) return;
+            DispatchEvent("change", e.target, BuildChangeData($"\"{JsonText.Escape(e.newValue)}\""));
         }
 
         void OnChangeBool(ChangeEvent<bool> e) {
@@ -1063,7 +1066,7 @@ namespace OneJS {
             int handle = FindElementHandle(target);
             if (handle == 0) return 0;
 
-            string charEscaped = character != '\0' ? EscapeForJson(character.ToString()) : "";
+            string charEscaped = character != '\0' ? JsonText.Escape(character.ToString()) : "";
             string data = string.Format(CultureInfo.InvariantCulture,
                 "{{\"keyCode\":{0},\"key\":\"{1}\",\"char\":\"{2}\",\"shift\":{3},\"ctrl\":{4},\"alt\":{5},\"meta\":{6}}}",
                 (int)keyCode,
@@ -1283,8 +1286,9 @@ namespace OneJS {
 
         void OnPerElementInput(InputEvent e) {
             if (!IsNewPerElementDispatch(e)) return;
+            if (JsonText.HasHalfCharacter(e.newData)) return; // as OnChangeString
             DispatchEvent("input", e.target,
-                "{\"value\":\"" + EscapeForJson(e.newData ?? "") + "\",\"previousValue\":\"" + EscapeForJson(e.previousData ?? "") + "\"}");
+                "{\"value\":\"" + JsonText.Escape(e.newData ?? "") + "\",\"previousValue\":\"" + JsonText.Escape(e.previousData ?? "") + "\"}");
         }
 
         void OnPerElementTransitionRun(TransitionRunEvent e) => DispatchTransition(e, "transitionrun");
@@ -1301,7 +1305,7 @@ namespace OneJS {
             if (handle == 0) return;
             foreach (var name in e.stylePropertyNames) {
                 DispatchEventInternal(handle, eventType,
-                    "{\"propertyName\":\"" + EscapeForJson(name.ToString()) + "\",\"elapsedTime\":"
+                    "{\"propertyName\":\"" + JsonText.Escape(name.ToString()) + "\",\"elapsedTime\":"
                     + e.elapsedTime.ToString("R", CultureInfo.InvariantCulture) + "}");
             }
         }
@@ -1327,37 +1331,5 @@ namespace OneJS {
         /// </summary>
         static string JsonFloat(float f) =>
             float.IsFinite(f) ? ((double)f).ToString("G17", CultureInfo.InvariantCulture) : "null";
-
-        // String Escaping
-        /// <summary>
-        /// Escape a string for safe inclusion in JSON.
-        /// </summary>
-        static string EscapeForJson(string s) {
-            if (string.IsNullOrEmpty(s)) return "";
-
-            // Fast path: check if escaping is needed
-            bool needsEscape = false;
-            foreach (char c in s) {
-                if (c == '\\' || c == '"' || c == '\n' || c == '\r' || c == '\t') {
-                    needsEscape = true;
-                    break;
-                }
-            }
-            if (!needsEscape) return s;
-
-            // Slow path: build escaped string
-            var sb = new StringBuilder(s.Length + 8);
-            foreach (char c in s) {
-                switch (c) {
-                    case '\\': sb.Append("\\\\"); break;
-                    case '"': sb.Append("\\\""); break;
-                    case '\n': sb.Append("\\n"); break;
-                    case '\r': sb.Append("\\r"); break;
-                    case '\t': sb.Append("\\t"); break;
-                    default: sb.Append(c); break;
-                }
-            }
-            return sb.ToString();
-        }
     }
 }

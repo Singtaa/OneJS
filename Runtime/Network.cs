@@ -57,18 +57,18 @@ namespace OneJS {
             Dictionary<string, string> headers, string error = null) {
             var sb = new StringBuilder();
             sb.Append("{");
-            if (error != null) sb.Append($"\"error\":{EscapeJsonString(error)},");
+            if (error != null) sb.Append($"\"error\":{QuoteJson(error)},");
             sb.Append($"\"ok\":{(ok ? "true" : "false")},");
             sb.Append($"\"status\":{status},");
-            sb.Append($"\"statusText\":{EscapeJsonString(statusText)},");
-            sb.Append($"\"url\":{EscapeJsonString(url)},");
-            sb.Append($"\"body\":{EscapeJsonString(body)},");
+            sb.Append($"\"statusText\":{QuoteJson(statusText)},");
+            sb.Append($"\"url\":{QuoteJson(url)},");
+            sb.Append($"\"body\":{QuoteJson(body)},");
             sb.Append("\"headers\":{");
 
             bool first = true;
             foreach (var kvp in headers) {
                 if (!first) sb.Append(",");
-                sb.Append($"{EscapeJsonString(kvp.Key)}:{EscapeJsonString(kvp.Value)}");
+                sb.Append($"{QuoteJson(kvp.Key)}:{QuoteJson(kvp.Value)}");
                 first = false;
             }
 
@@ -76,31 +76,7 @@ namespace OneJS {
             return sb.ToString();
         }
 
-        static string EscapeJsonString(string s) {
-            if (s == null) return "null";
-            var sb = new StringBuilder();
-            sb.Append('"');
-            foreach (char c in s) {
-                switch (c) {
-                    case '"': sb.Append("\\\""); break;
-                    case '\\': sb.Append("\\\\"); break;
-                    case '\n': sb.Append("\\n"); break;
-                    case '\r': sb.Append("\\r"); break;
-                    case '\t': sb.Append("\\t"); break;
-                    case '\b': sb.Append("\\b"); break;
-                    case '\f': sb.Append("\\f"); break;
-                    default:
-                        if (c < 32) {
-                            sb.Append($"\\u{(int)c:x4}");
-                        } else {
-                            sb.Append(c);
-                        }
-                        break;
-                }
-            }
-            sb.Append('"');
-            return sb.ToString();
-        }
+        static string QuoteJson(string s) => s == null ? "null" : $"\"{JsonText.Escape(s)}\"";
 
         static UnityWebRequest CreateRequest(string url, string method, string body) {
             method = string.IsNullOrEmpty(method) ? "GET" : method.ToUpperInvariant();

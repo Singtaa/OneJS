@@ -1045,6 +1045,52 @@ namespace OneJS.Tests {
         }
 
         [UnityTest]
+        public IEnumerator Typing_AnEmoji_ReachesJsWholeAndStaysWholeWhenWrittenBack() {
+            // Unity types an emoji as two key events, one half of its surrogate pair each. Written
+            // raw into the event's JSON a half is broken UTF-8, so both keys were lost to a parse
+            // error. The field's value holds a half between the two as well: no change is reported
+            // until the character is whole, since an app that writes back what it was told (a
+            // controlled input) would put a replacement character where the half was.
+            var root = _uiDocument.rootVisualElement;
+            int rootHandle = QuickJSNative.RegisterObject(root);
+            _bridge.Eval($@"
+                var root = __csHelpers.wrapObject('UnityEngine.UIElements.VisualElement', {rootHandle});
+                var field = new CS.UnityEngine.UIElements.TextField();
+                root.Add(field);
+                globalThis.__field = field;
+                globalThis.__typed = '';
+                globalThis.__changes = [];
+                __eventAPI.addEventListener(field, 'keydown', (e) => {{ globalThis.__typed += e.char; }});
+                __eventAPI.addEventListener(field, 'change', (e) => {{
+                    globalThis.__changes.push(e.value);
+                    field.value = e.value;
+                }});
+            ");
+            yield return null;
+
+            var field = QuickJSNative.GetObjectByHandle(int.Parse(_bridge.Eval("globalThis.__field.__csHandle"))) as TextField;
+            Assert.IsNotNull(field, "TextField should resolve back to C#.");
+            var inner = field.Q<TextElement>(className: "unity-text-element--inner-input-field-component");
+            Assert.IsNotNull(inner, "Setup: the TextField's inner text element should be found by its USS class.");
+            field.selectAllOnFocus = false;
+            field.Focus();
+            yield return null;
+
+            foreach (char c in "a\ud83d\ude00b") {
+                using (var evt = KeyDownEvent.GetPooled(c, KeyCode.None, EventModifiers.None)) {
+                    evt.target = inner;
+                    root.SendEvent(evt);
+                }
+                yield return null;
+            }
+
+            const string codes = ".map((s) => Array.from(s, (c) => c.codePointAt(0).toString(16)).join(' ')).join()";
+            Assert.AreEqual("61 1f600 62", _bridge.Eval($"[globalThis.__typed]{codes}"), "The keys' characters, put together.");
+            Assert.AreEqual("61,61 1f600,61 1f600 62", _bridge.Eval($"globalThis.__changes{codes}"), "Every change, each with whole characters.");
+            Assert.AreEqual("a\ud83d\ude00b", field.value, "The field holds what was typed.");
+        }
+
+        [UnityTest]
         public IEnumerator Focus_FocusOutBubblesToAncestor_SoAFocusScopeTrapHoldsFocus([Values] bool fastPath) {
             // onejs-ui's FocusScope traps focus by listening for focusout on its root, which only
             // sees a descendant losing focus if focusout bubbles in JS. This mounts that trap as

@@ -435,7 +435,7 @@ namespace OneJS {
                 sb.Append((bool)value ? "true" : "false");
             } else if (type == typeof(string)) {
                 sb.Append('"');
-                sb.Append(EscapeJsonString((string)value));
+                sb.Append(JsonText.Escape((string)value));
                 sb.Append('"');
             } else if (type.IsEnum) {
                 sb.Append(Convert.ToInt32(value));
@@ -448,7 +448,7 @@ namespace OneJS {
             } else {
                 // Fallback to ToString
                 sb.Append('"');
-                sb.Append(EscapeJsonString(value.ToString()));
+                sb.Append(JsonText.Escape(value.ToString()));
                 sb.Append('"');
             }
         }
@@ -481,12 +481,6 @@ namespace OneJS {
             }
             elementType = null;
             return false;
-        }
-
-        static string EscapeJsonString(string s) {
-            if (string.IsNullOrEmpty(s)) return s;
-            // Simple escape: extend if needed
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r");
         }
 
         // Deserialization (JS -> C#)

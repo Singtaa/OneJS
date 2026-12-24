@@ -33,6 +33,7 @@ For WebGL details, see `../Plugins/WebGL/README.md`; for the native libraries, `
 | `AssemblyInfo.cs` | `InternalsVisibleTo` for `OneJS.Runtime.InputSystem` (`JSRunner.AddInputSystemModule`) and `OneJS.Tests` (`JsHost`) |
 | `Janitor.cs` | Marker component for live reload cleanup of JS-created GameObjects |
 | `Network.cs` | Fetch API implementation using UnityWebRequest; `LoadTextureFromUrl` for `<Image src>` on a URL; `LoadFontFromUrl` for a game's own font file |
+| `JsonText.cs` | The one escaper for text going into JSON that JS parses (events, structs, fetch answers), half a surrogate pair included |
 | `Fonts.cs` | A dynamic SDF font asset from a .ttf or .otf file's bytes (written once to the temporary cache, since Unity reads a font only from a path); `Release` empties its atlas without destroying it, since a font destroyed the frame it drew new glyphs throws from the next text update; `DefinitionOf` for a style's font |
 | `WebSocketBridge.cs` | WebSocket on native platforms (`ClientWebSocket` on background threads, events drained per context in `Tick`); WebGL uses the browser's |
 | `PerElementEventSupport.cs` | Per-element C# handlers for events that never pass the root (captured pointer events, `GeometryChangedEvent`) and for ones registered only where JS listens (mouse, input, transition) |
