@@ -70,7 +70,7 @@ namespace OneJS.Tests {
         }
 
         /// <summary>The theme JSRunner applies, and so the one every OneJS panel, Play's included, starts from.</summary>
-        static ThemeStyleSheet OneJSRuntimeTheme() {
+        internal static ThemeStyleSheet OneJSRuntimeTheme() {
 #if UNITY_EDITOR
             foreach (var guid in AssetDatabase.FindAssets("UnityDefaultRuntimeTheme t:ThemeStyleSheet")) {
                 var path = AssetDatabase.GUIDToAssetPath(guid);

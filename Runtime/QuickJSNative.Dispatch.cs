@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -213,8 +214,8 @@ namespace OneJS {
                 // ============================================================
                 // SLOW PATH: now we allocate strings for reflection
                 // ============================================================
-                string typeName = PtrToStringUtf8(reqPtr->typeName);
-                string memberName = PtrToStringUtf8(reqPtr->memberName);
+                string typeName = PtrToNameUtf8(reqPtr->typeName);
+                string memberName = PtrToNameUtf8(reqPtr->memberName);
 
                 // Asked only of a name TypeExists has said is no type, so it is not
                 // resolved again: a name that resolves to nothing is not cached, and
@@ -338,8 +339,7 @@ namespace OneJS {
                     ConstructorInfo fallbackCtor = null;
                     object[] fallbackArgs = null;
                     int fallbackRank = int.MaxValue;
-                    foreach (var ctor in type.GetConstructors()) {
-                        var parms = ctor.GetParameters();
+                    foreach (var (ctor, parms) in ConstructorsOf(type)) {
                         bool exact = parms.Length == args.Length;
                         if (!exact && (parms.Length < args.Length ||
                                        !TrailingParametersHaveDefaults(parms, args.Length))) continue;
@@ -608,6 +608,14 @@ namespace OneJS {
             }
         }
 
+        // A type's public constructors with their parameters, read once: both
+        // GetConstructors and GetParameters build a new array on every call, and a
+        // constructor called from JS each frame would pay for both each time.
+        static readonly ConcurrentDictionary<Type, (ConstructorInfo ctor, ParameterInfo[] parms)[]> _ctorCache = new();
+
+        static (ConstructorInfo ctor, ParameterInfo[] parms)[] ConstructorsOf(Type type) =>
+            _ctorCache.GetOrAdd(type, t => Array.ConvertAll(t.GetConstructors(), c => (c, c.GetParameters())));
+
         // The thrown JS error carries the one-line summary; the exception itself,
         // stack and all, rides along to whichever report the error reaches.
         static unsafe void FailWithException(InteropInvokeResult* resPtr, InteropInvokeRequest* reqPtr, Exception ex) {
@@ -873,7 +881,7 @@ namespace OneJS {
                 case InteropType.Vector3:
                     return new Vector3(v.vecX, v.vecY, v.vecZ);
                 case InteropType.Vector4:
-                    var hint = PtrToStringUtf8(v.typeHint);
+                    var hint = PtrToNameUtf8(v.typeHint);
                     if (hint == "color") {
                         return new Color(v.vecX, v.vecY, v.vecZ, v.vecW);
                     }

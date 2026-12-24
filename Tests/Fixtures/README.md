@@ -14,8 +14,8 @@ var code = fixture.text;
 
 - **`PanelHost.cs`**: a real UI Toolkit panel rendering into a RenderTexture, for tests that need resolved layout or readable pixels (`ParticleTests`, `ShaderFXTests`). Yield two frames after adding children before asserting on geometry.
 - **`Resources/*.txt`**: plain scripts with no dependencies: `SimpleScript` (console.log and a global), `UICreation` (UI elements via the CS proxy), `EventTest` (event registration and dispatch), `WebGLTest` (WebGL bridge validation). No test loads these four today; they are kept as starting points.
-- **`Resources/TestCustomElement.txt`**: prebuilt React bundle loaded by `CustomElementPlaymodeTests`.
-- **`CustomElement~/`**: the source of that bundle. Rebuild after changing it or onejs-react: `cd CustomElement~ && npm install && npm run build` (writes `../Resources/TestCustomElement.txt`). It takes `onejs-react` from npm; to build it against an unreleased onejs-react, `npm install <path to onejs-react>` in that folder first, and do not commit the changed `package.json` or lock file.
+- **`Editor/Resources/CustomElementFixture.txt`**: prebuilt React bundle loaded by `CustomElementPlaymodeTests`. A `Resources` folder inside an `Editor` folder loads in the editor and is left out of every player, which is where a fixture belongs: every other `Resources` folder ships in the user's build, and this one is 0.8 MB. `Resources/TestCustomElement.txt` is the tombstone of its old place (3.9.21 and earlier).
+- **`CustomElement~/`**: the source of that bundle. Rebuild after changing it or onejs-react: `cd CustomElement~ && npm install && npm run build` (writes `../Editor/Resources/CustomElementFixture.txt`). It takes `onejs-react` from npm; to build it against an unreleased onejs-react, `npm install <path to onejs-react>` in that folder first, and do not commit the changed `package.json` or lock file.
 
 ## Design Decisions
 

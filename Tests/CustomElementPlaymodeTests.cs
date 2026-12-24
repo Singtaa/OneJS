@@ -20,7 +20,8 @@ namespace OneJS.Tests {
     /// End-to-end PlayMode tests for custom element registration in the React reconciler.
     /// Tests the full flow: C# VisualElement → registerElement() → createComponent() → render() → verify.
     ///
-    /// Requires pre-built test fixture at Resources/TestCustomElement.
+    /// Requires the prebuilt fixture at Tests/Fixtures/Editor/Resources/CustomElementFixture.txt, in an
+    /// Editor folder's Resources so the editor loads it and no player ships it.
     /// To rebuild: cd Tests/Fixtures/CustomElement~ && npm install && npm run build
     /// </summary>
     [TestFixture]
@@ -52,9 +53,9 @@ namespace OneJS.Tests {
                 $"globalThis.__root = __csHelpers.wrapObject('UnityEngine.UIElements.VisualElement', {rootHandle})");
 
             // Load and eval the pre-built React test fixture
-            var fixture = Resources.Load<TextAsset>("TestCustomElement");
+            var fixture = Resources.Load<TextAsset>("CustomElementFixture");
             Assert.IsNotNull(fixture,
-                "TestCustomElement fixture not found. " +
+                "CustomElementFixture not found. " +
                 "Rebuild: cd Tests/Fixtures/CustomElement~ && npm install && npm run build");
             _bridge.Eval(fixture.text);
             FlushReact();

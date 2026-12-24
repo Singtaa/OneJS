@@ -26,7 +26,7 @@ UnityEngine.UIElements.StyleSheet asset
 |------|-------------|
 | `ExCSS/` | The CSS parser, upstream ExCSS v4.3.2 unmodified, as `OneJS.ExCSS.dll` with its source in the `.pdb`; built from `Auxiliary~/ExCSS` (its README says why it has its own name, and why the folder's asmdef compiles nothing) |
 | `ExCSS.Unity.dll` | Tombstone: an empty assembly enabled on no platform. It held the parser until 3.9.14, under the name of the Unity editor's own ExCSS, which it shadowed (#154). Importing a package never deletes a file, so this path keeps a harmless one |
-| `StyleSheetBuilderWrapper.cs` | Reflection wrapper for Unity's internal `StyleSheetBuilder` |
+| `StyleSheetBuilderWrapper.cs` | Reflection wrapper for Unity's internal `StyleSheetBuilder`. `BuildTo` also stamps the sheet with Unity 6.7's serialization layout, which the importer gives `.uss` assets; without it each runtime sheet logs "imported with an older serialization layout (stamp 0)" on first use |
 | `UssCompiler.cs` | Main compiler that translates ExCSS AST to StyleSheetBuilder calls |
 | `UnityThemes/UnityDefaultRuntimeTheme.tss` | Default runtime theme: JSRunner's `_defaultThemeStylesheet`, assigned to the PanelSettings it creates |
 

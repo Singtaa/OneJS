@@ -50,7 +50,7 @@ For WebGL details, see `../Plugins/WebGL/README.md`; for the native libraries, `
 | `RunnerUtils.cs` | Context setup helpers JSRunner and JSPad share: JS string escaping, stylesheets, platform defines |
 | `UICartridge.cs` | Obsolete abstract base of `Pack`, so anything typed `UICartridge` still holds and finds a pack |
 | `CartridgeUtils.cs`, `CartridgeTypeGenerator.cs` | Obsolete forwarders for the names from before cartridges became packs |
-| `StyleBridge.cs` | Batched style + class-list application; typed IStyle setters for common props (no reflection), reflection fallback for the long tail; a null value clears the inline value (`ClearsNull`), which is how onejs-react sends a removed key; `fontFamily` and `unityFontDefinition` take a loaded font (a name warns once) |
+| `StyleBridge.cs` | Batched style + class-list application; typed IStyle setters for common props (no reflection), reflection fallback for the long tail; a null value clears the inline value (`ClearsNull`), which is how onejs-react sends a removed key; transforms and the common lengths, floats and colours read as plain data without `ConvertToTargetType` (`TakesPlainTransforms` tells onejs-elements it may send `scale`, `rotate`, `translate` and `transformOrigin` that way); `fontFamily` and `unityFontDefinition` take a loaded font (a name warns once) |
 | `PainterBridge.cs` | Batched vector drawing: replays a Painter2D command buffer in one crossing |
 | `TreeViewBridge.cs` | TreeView data plumbing: wraps the generic `SetRootItems<T>` (generic methods are unreachable from JS) taking the tree as parallel pre-order int arrays with data kept JS-side, plus int[] selection getters (`IEnumerable<int>` cannot cross) |
 | `Particles/ParticleSystem2D.cs` | 2D particle system: C#-owned SoA sim + quad mesh write inside a host element |
@@ -1177,6 +1177,8 @@ Pre-registered handlers for hot paths (Time.deltaTime, transform.position):
 FastPath.StaticProperty<Time, float>("deltaTime", () => Time.deltaTime);
 FastPath.Property<Transform, Vector3>("position", t => t.position, (t,v) => t.position = v);
 ```
+
+Calls that miss the fast path go through reflection, which needs the type and member names as strings. `PtrToNameUtf8` (`QuickJSNative.cs`) decodes each name once and keeps it in a 1024-slot table keyed by the name's UTF-8 bytes, so a name JS sends every frame costs no allocation after its first call. Names over 256 bytes and string *values* are decoded per call as before. `MemberNameDecodingTests` guards it.
 
 ## Zero-Allocation Interop (QuickJSNative.ZeroAlloc.cs)
 

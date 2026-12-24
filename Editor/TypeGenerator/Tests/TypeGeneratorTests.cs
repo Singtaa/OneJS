@@ -456,13 +456,16 @@ namespace OneJS.Editor.TypeGenerator.Tests {
         /// <summary>
         /// The signature that sent this looking: AudioSource.GetOutputData takes
         /// a float[] and returned `any` in every published unity-types build the
-        /// generator produced.
+        /// generator produced. The whole declaration, since the parameter widens to
+        /// ArrayInput (#150): matching `System.Array$1<number>` anywhere in the file
+        /// only found the return type of the deprecated `float[] GetOutputData(int, int)`,
+        /// and failed once Unity 6.7 made that overload an error, which the generator skips.
         /// </summary>
         [Test]
         public void Generate_MethodTakingAnArray_TypesTheParameter() {
             var result = TypeGenerator.GenerateToResult(typeof(AudioSource));
 
-            StringAssert.Contains("System.Array$1<number>", result.Content);
+            StringAssert.Contains("GetOutputData($samples: System.ArrayInput<number>, $channel: number): void;", result.Content);
         }
 
         #endregion

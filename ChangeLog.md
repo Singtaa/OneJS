@@ -1,4 +1,27 @@
-# Unreleased
+# [2026-12-21] v3.9.22
+
+Players are much smaller: a fresh template app on Windows adds 3.7 MB over an empty scene, down from 16.6 MB. Characters dressed in many skinned meshes stay on the GPU in large crowds.
+
+- A package's assets ship only when the app's bundle names them, so an unused ojplay no longer adds 6 MB
+- The Windows native library is 1.0 MB, down from 5.2 MB
+- A player's source map no longer carries a copy of every source file
+- Two sample images and a test fixture no longer ship in every player
+- A character of many skinned parts takes one range of the GPU joint palette
+
+# [2026-12-16] v3.9.21
+
+Styles animated from JavaScript every frame make far less garbage: a HUD animating 16 popups through React state went from about 81 KB to 8 KB a frame. The transforms part needs onejs-elements 0.1.1, which a fresh `npm install` picks up.
+
+- Transforms set from JS (scale, rotate, translate, transform origin) cross to C# as plain numbers, in one call
+- Numbers, lengths and colours set from JS skip a reflected conversion
+- JSON objects sent from JS are read with far less garbage
+- A `}` inside a nested string no longer ends its object early
+- Calls from JS no longer decode the type and member names each time
+- Constructors called from JS are looked up once per type
+
+# [2026-12-09] v3.9.20
+
+Build errors from the editor's watcher now reach the Console, and the default theme draws as written on every Unity version from 6.3 to 6.7. Calling a C# static member that does not exist throws a plain `TypeError` instead of `Method not found`.
 
 - Build errors from the editor's watcher show in the Console; no earlier OneJS 3 release showed them
 - The editor's watcher keeps rebuilding after entering Play mode
@@ -11,6 +34,9 @@
 - A Package Manager install no longer warns about `Unity/Proc/MeshGenerator.cs` on every compile
 - OneJS's model tests compile on Unity 6000.3 again
 - A triplanar ground layer no longer streaks down steep faces or doubles round columns
+- On Unity 6.7, stylesheets compiled at runtime no longer log "imported with an older serialization layout"
+- On Unity 6.7, the default theme's slider thumb is centred on its track
+- The default theme looks as written on every Unity version: on 6.3 to 6.6 its hover, pressed, focus and disabled states no longer show Unity's light skin, and on every version its fields, dropdowns and progress bars are no longer Unity's light grey, a disabled checkbox stays visible, and a Foldout's arrow and a vertical slider are drawn right. Text on 6.7 measures up to 4px smaller, which is Unity's new text engine
 
 # [2026-11-17] v3.9.19
 

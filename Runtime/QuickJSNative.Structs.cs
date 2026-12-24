@@ -298,6 +298,19 @@ namespace OneJS {
         static string F(float v) => v.ToString("G", CultureInfo.InvariantCulture);
         static string F(double v) => v.ToString("G", CultureInfo.InvariantCulture);
 
+        // F, written straight into the builder rather than through a string
+        static void AppendNumber(StringBuilder sb, float v) {
+            Span<char> buffer = stackalloc char[32];
+            if (v.TryFormat(buffer, out int written, "G", CultureInfo.InvariantCulture)) sb.Append(buffer.Slice(0, written));
+            else sb.Append(F(v));
+        }
+
+        static void AppendNumber(StringBuilder sb, double v) {
+            Span<char> buffer = stackalloc char[32];
+            if (v.TryFormat(buffer, out int written, "G", CultureInfo.InvariantCulture)) sb.Append(buffer.Slice(0, written));
+            else sb.Append(F(v));
+        }
+
         // Serialization (C# -> JS)
         /// <summary>
         /// Serializes a struct to JSON string for transfer to JS.
@@ -336,10 +349,31 @@ namespace OneJS {
          */
         [ThreadStatic] static List<Type> _beingSerialized;
 
+        // One builder per thread, reused: a struct returned to JS every frame would
+        // otherwise cost a builder, and its growth, per return. Taken while in use,
+        // so a getter that serializes another struct gets its own.
+        [ThreadStatic] static StringBuilder _serializeBuffer;
+
         static string SerializeStructGeneric(object value, Type type) {
+            var sb = _serializeBuffer ?? new StringBuilder(256);
+            _serializeBuffer = null;
+            sb.Clear();
+            try {
+                AppendStruct(sb, value, type);
+                return sb.ToString();
+            } finally {
+                if (sb.Capacity <= 4096) _serializeBuffer = sb;
+            }
+        }
+
+        // A nested struct is written into its parent's builder, not built apart and copied in
+        static void AppendStruct(StringBuilder sb, object value, Type type) {
+            if (_customSerializers.TryGetValue(type, out var customSerializer)) {
+                sb.Append(customSerializer(value));
+                return;
+            }
             var fields = GetStructFields(type);
             var stack = _beingSerialized ??= new List<Type>();
-            var sb = new StringBuilder(128);
             sb.Append("{\"__type\":\"");
             sb.Append(type.FullName);
             sb.Append('"');
@@ -371,7 +405,6 @@ namespace OneJS {
             }
 
             sb.Append('}');
-            return sb.ToString();
         }
 
         /// <summary>
@@ -390,9 +423,9 @@ namespace OneJS {
             }
 
             if (type == typeof(float)) {
-                sb.Append(F((float)value));
+                AppendNumber(sb, (float)value);
             } else if (type == typeof(double)) {
-                sb.Append(F((double)value));
+                AppendNumber(sb, (double)value);
             } else if (type == typeof(int) || type == typeof(short) || type == typeof(byte) ||
                        type == typeof(sbyte) || type == typeof(ushort)) {
                 sb.Append(Convert.ToInt32(value));
@@ -408,7 +441,7 @@ namespace OneJS {
                 sb.Append(Convert.ToInt32(value));
             } else if (IsSerializableStruct(type)) {
                 // Nested struct
-                sb.Append(SerializeStruct(value));
+                AppendStruct(sb, value, value.GetType());
             } else if (TryGetCollectionElementType(type, out var elementType)) {
                 // Array or List<T> -> JSON array (recurse per element)
                 AppendJsonArray(sb, (System.Collections.IEnumerable)value, elementType);
@@ -639,17 +672,31 @@ namespace OneJS {
         }
 
         // JSON Parsing
-        // Simple JSON parser for struct data: handles numbers, strings, bools, nested objects
+        // A small JSON reader for the objects JS sends: numbers, strings, bools,
+        // nulls, arrays and nested objects. It reads the text in place, so the
+        // only allocations are the values themselves: a nested object is not cut
+        // out and parsed again, a number is not copied before it is read, and a
+        // string with no escapes is a single Substring. Keys repeat every frame
+        // for an animated style, so short ones come from a small cache.
         static Dictionary<string, object> ParseSimpleJson(string json) {
             if (string.IsNullOrEmpty(json) || json[0] != '{') return null;
+            int i = 0;
+            return ParseJsonObject(json, ref i);
+        }
 
+        // json[i] is '{'. Leaves i past the object's closing brace.
+        static Dictionary<string, object> ParseJsonObject(string json, ref int i) {
+            int start = i;
             var dict = new Dictionary<string, object>();
-            int i = 1; // Skip opening brace
+            i++; // Skip opening brace
 
             while (i < json.Length) {
                 SkipWhitespace(json, ref i);
                 if (i >= json.Length) break;
-                if (json[i] == '}') break;
+                if (json[i] == '}') {
+                    i++;
+                    return dict;
+                }
                 if (json[i] == ',') {
                     i++;
                     continue;
@@ -657,18 +704,19 @@ namespace OneJS {
 
                 // Parse key
                 if (json[i] != '"') break;
-                var key = ParseJsonString(json, ref i);
-                if (key == null) break;
+                var key = ParseJsonString(json, ref i, isKey: true);
 
                 SkipWhitespace(json, ref i);
                 if (i >= json.Length || json[i] != ':') break;
                 i++; // Skip colon
 
                 SkipWhitespace(json, ref i);
-                var value = ParseJsonValue(json, ref i);
-                dict[key] = value;
+                dict[key] = ParseJsonValue(json, ref i);
             }
 
+            // Malformed: keep what was read and resume after the object, as the
+            // reader always has
+            i = FindMatchingBrace(json, start) + 1;
             return dict;
         }
 
@@ -677,50 +725,43 @@ namespace OneJS {
 
             char c = json[i];
 
-            if (c == '"') return ParseJsonString(json, ref i);
-            if (c == '{') {
-                int end = FindMatchingBrace(json, i);
-                var subJson = json.Substring(i, end - i + 1);
-                i = end + 1;
-                return ParseSimpleJson(subJson);
-            }
-            if (c == '[') {
-                // Parse JSON array
-                return ParseJsonArray(json, ref i);
-            }
-            if (c == 't' && i + 4 <= json.Length && json.Substring(i, 4) == "true") {
+            if (c == '"') return ParseJsonString(json, ref i, isKey: false);
+            if (c == '{') return ParseJsonObject(json, ref i);
+            if (c == '[') return ParseJsonArray(json, ref i);
+            if (c == 't' && string.CompareOrdinal(json, i, "true", 0, 4) == 0) {
                 i += 4;
                 return true;
             }
-            if (c == 'f' && i + 5 <= json.Length && json.Substring(i, 5) == "false") {
+            if (c == 'f' && string.CompareOrdinal(json, i, "false", 0, 5) == 0) {
                 i += 5;
                 return false;
             }
-            if (c == 'n' && i + 4 <= json.Length && json.Substring(i, 4) == "null") {
+            if (c == 'n' && string.CompareOrdinal(json, i, "null", 0, 4) == 0) {
                 i += 4;
                 return null;
             }
 
             // Number
             int start = i;
-            bool hasDecimal = false;
+            bool isFloat = false;
             if (json[i] == '-') i++;
-            while (i < json.Length && (char.IsDigit(json[i]) || json[i] == '.' || json[i] == 'e' ||
-                                       json[i] == 'E' || json[i] == '+' || json[i] == '-')) {
-                if (json[i] == '.') hasDecimal = true;
+            while (i < json.Length) {
+                char d = json[i];
+                if (d == '.' || d == 'e' || d == 'E') isFloat = true;
+                else if (!char.IsDigit(d) && d != '+' && d != '-') break;
                 i++;
             }
-            var numStr = json.Substring(start, i - start);
-            if (hasDecimal || numStr.Contains("e") || numStr.Contains("E")) {
-                return double.TryParse(numStr, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+            var num = json.AsSpan(start, i - start);
+            if (isFloat) {
+                return double.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
                     ? d
                     : 0.0;
             }
             // An int when it fits, else a long (Date.now() is about 1.76e12), else a
             // double: a JS number is a double, and JSON.stringify writes 1e20 in full.
-            if (int.TryParse(numStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) return n;
-            if (long.TryParse(numStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l)) return l;
-            if (double.TryParse(numStr, NumberStyles.Float, CultureInfo.InvariantCulture, out var big)) return big;
+            if (int.TryParse(num, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) return n;
+            if (long.TryParse(num, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l)) return l;
+            if (double.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out var big)) return big;
             return 0;
         }
 
@@ -752,11 +793,19 @@ namespace OneJS {
             return result;
         }
 
-        static string ParseJsonString(string json, ref int i) {
-            if (json[i] != '"') return null;
-            i++; // Skip opening quote
+        // json[i] is '"'. Leaves i past the closing quote.
+        static string ParseJsonString(string json, ref int i, bool isKey) {
+            int start = ++i; // Skip opening quote
+            while (i < json.Length && json[i] != '"' && json[i] != '\\') i++;
 
-            var sb = new StringBuilder();
+            if (i >= json.Length || json[i] == '"') {
+                int length = i - start;
+                if (i < json.Length) i++; // Skip closing quote
+                return isKey ? CachedKey(json, start, length) : json.Substring(start, length);
+            }
+
+            // An escape: copy what came before it, then decode the rest
+            var sb = new StringBuilder(json, start, i - start, i - start + 16);
             while (i < json.Length && json[i] != '"') {
                 if (json[i] == '\\' && i + 1 < json.Length) {
                     i++;
@@ -777,11 +826,40 @@ namespace OneJS {
             return sb.ToString();
         }
 
+        // Short keys by a hash of their characters. A slot holds the last key that
+        // hashed there: a collision only costs the allocation the cache saves, and
+        // a string reference is written whole, so a reader on another thread sees
+        // an old key or a new one, either of which it compares before using.
+        static readonly string[] _keyCache = new string[256];
+        const int MaxCachedKeyLength = 32;
+
+        static string CachedKey(string json, int start, int length) {
+            if (length > MaxCachedKeyLength) return json.Substring(start, length);
+            uint hash = 2166136261;
+            for (int k = start; k < start + length; k++) hash = (hash ^ json[k]) * 16777619;
+            int slot = (int)(hash & 255);
+            var cached = _keyCache[slot];
+            if (cached != null && cached.Length == length &&
+                string.CompareOrdinal(json, start, cached, 0, length) == 0) return cached;
+            var key = json.Substring(start, length);
+            _keyCache[slot] = key;
+            return key;
+        }
+
+        // Skips strings, so a brace inside one does not end the object early
         static int FindMatchingBrace(string json, int start) {
             int depth = 0;
+            bool inString = false;
             for (int i = start; i < json.Length; i++) {
-                if (json[i] == '{') depth++;
-                else if (json[i] == '}') {
+                char c = json[i];
+                if (inString) {
+                    if (c == '\\') i++;
+                    else if (c == '"') inString = false;
+                } else if (c == '"') {
+                    inString = true;
+                } else if (c == '{') {
+                    depth++;
+                } else if (c == '}') {
                     depth--;
                     if (depth == 0) return i;
                 }

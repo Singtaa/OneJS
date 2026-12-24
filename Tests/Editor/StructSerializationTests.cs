@@ -200,5 +200,36 @@ namespace OneJS.Tests.Editor {
             Assert.AreEqual(1e20, back.far);
             Assert.AreEqual(-2147483649L, back.below);
         }
+
+        struct Said { public string text; }
+        struct Envelope { public Said said; public int after; public float scale; }
+
+        [Test]
+        public void ABraceInsideANestedStringDoesNotEndItsObject() {
+            // The reader once cut a nested object out at the first closing brace,
+            // string or not, so the rest of the object was read as garbage.
+            var back = (Envelope)QuickJSNative.DeserializeStruct(
+                "{\"said\":{\"text\":\"a}b{c\"},\"after\":7,\"scale\":-1.5e-1}",
+                typeof(Envelope));
+            Assert.AreEqual("a}b{c", back.said.text);
+            Assert.AreEqual(7, back.after);
+            Assert.AreEqual(-0.15f, back.scale, 1e-6f);
+        }
+
+        [Test]
+        public void EscapesInAStringAreDecoded() {
+            var back = (Said)QuickJSNative.DeserializeStruct(
+                "{\"text\":\"say \\\"hi\\\"\\n\\\\ done\"}", typeof(Said));
+            Assert.AreEqual("say \"hi\"\n\\ done", back.text);
+        }
+
+        [Test]
+        public void ANestedStructRoundTrips() {
+            var holder = new Holder { position = new Vector3(1.5f, -2f, 1e-3f), color = new Color(0.25f, 0.5f, 0.75f, 1f), id = 9 };
+            var back = (Holder)QuickJSNative.DeserializeStruct(Json(holder), typeof(Holder));
+            Assert.AreEqual(holder.position, back.position);
+            Assert.AreEqual(holder.color, back.color);
+            Assert.AreEqual(9, back.id);
+        }
     }
 }

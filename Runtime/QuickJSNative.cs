@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 
 namespace OneJS {
     /// <summary>
@@ -364,6 +366,51 @@ namespace OneJS {
         internal static string PtrToStringUtf8(IntPtr ptr) {
             if (ptr == IntPtr.Zero) return null;
             return Marshal.PtrToStringUTF8(ptr);
+        }
+
+        // Every call from JS names its type and member, and a UI that reads the same
+        // properties each frame sends the same names each frame. Decoding them per
+        // call made two strings a call, so names are kept by their UTF-8 bytes: a
+        // name seen before comes back as the same string and allocates nothing.
+        // One entry per slot, replaced whole, so readers on any thread see either
+        // the old entry or the new one and compare its bytes before trusting it.
+        sealed class DecodedName {
+            public readonly byte[] Utf8;
+            public readonly string Value;
+
+            public DecodedName(byte[] utf8, string value) {
+                Utf8 = utf8;
+                Value = value;
+            }
+        }
+
+        const int NameSlots = 1024;
+        const int MaxKeptNameBytes = 256;
+        static readonly DecodedName[] _decodedNames = new DecodedName[NameSlots];
+
+        /// <summary>
+        /// PtrToStringUtf8 for names that repeat: type, member and type-hint names.
+        /// Not for values, which rarely repeat and would only churn the slots.
+        /// </summary>
+        internal static unsafe string PtrToNameUtf8(IntPtr ptr) {
+            if (ptr == IntPtr.Zero) return null;
+            byte* p = (byte*)ptr;
+            int length = 0;
+            uint hash = 2166136261;
+            while (p[length] != 0) {
+                hash = (hash ^ p[length]) * 16777619;
+                length++;
+            }
+            if (length > MaxKeptNameBytes) return Encoding.UTF8.GetString(p, length);
+
+            var bytes = new ReadOnlySpan<byte>(p, length);
+            ref var slot = ref _decodedNames[hash & (NameSlots - 1)];
+            var kept = Volatile.Read(ref slot);
+            if (kept != null && bytes.SequenceEqual(kept.Utf8.AsSpan())) return kept.Value;
+
+            var name = Encoding.UTF8.GetString(p, length);
+            Volatile.Write(ref slot, new DecodedName(bytes.ToArray(), name));
+            return name;
         }
     }
 }

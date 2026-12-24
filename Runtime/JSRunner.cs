@@ -274,6 +274,7 @@ namespace OneJS {
         /// </summary>
         public bool IsCart => !string.IsNullOrWhiteSpace(_cart);
         public TextAsset BundleAsset => _bundleAsset;
+        internal IReadOnlyList<TextAsset> Preloads => _preloads;
         public TextAsset SourceMapAsset => _sourceMapAsset;
 #if UNITY_EDITOR
         public bool IsEditModePreviewActive => _editModePreviewActive;

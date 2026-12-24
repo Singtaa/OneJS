@@ -11,6 +11,10 @@
    - Button - unity-button
    - TextField - unity-text-field
    - Toggle - unity-toggle
+   - DropdownField - unity-base-popup-field
+   - Numeric, vector, rect and bounds fields - unity-base-text-field
+   - EnumField - unity-enum-field
+   - ProgressBar - unity-progress-bar
    - Slider - unity-base-slider (via BaseSlider)
    - ScrollView - unity-scroll-view, unity-scroller
    - Image - no special styling needed
@@ -18,6 +22,17 @@
 
    USS class names verified via Unity reflection/decompilation.
    USS variables override Unity's built-in theme variables.
+
+   Restated rules: Unity 6.3 to 6.6 rank rules by specificity before asking
+   which sheet they came from, and the default theme imported above styles
+   states (hover, active, focus, checked, disabled) and some parts with rules
+   more specific than this theme's, in its light skin's colours. Where it
+   does, this theme restates its own value under Unity's selector: at equal
+   specificity the later sheet wins, which is this one. Unity 6.7 ranks a
+   theme above the built-in theme it imports whatever the specificity, so
+   there these repeat what the theme already shows. Each carries only
+   properties Unity's rule sets, and Tests/ThemeStatePlaymodeTests.cs checks
+   the theme's values resolve on every version.
    ========================================================================== */
 
 /* ==========================================================================
@@ -115,6 +130,14 @@
     color: rgba(220, 220, 220, 1);
 }
 
+/* Restated: Unity colours a focused label, and the label of a focused field. */
+.unity-label:focus:enabled,
+.unity-base-field:focus:enabled .unity-base-field__label,
+.unity-base-field__object:focus:enabled .unity-base-field__label,
+.unity-foldout__toggle .unity-toggle__input:focus:enabled .unity-label {
+    color: rgba(220, 220, 220, 1);
+}
+
 /* ==========================================================================
    Button
    USS class: unity-button
@@ -156,6 +179,22 @@
     border-color: rgba(77, 144, 254, 1);
 }
 
+/* Restated: Unity's enabled button states, in the order above, so a
+   focused button keeps its accent border while hovered or pressed. */
+.unity-button:hover:enabled {
+    background-color: rgba(75, 75, 75, 1);
+    border-color: rgba(80, 80, 80, 1);
+}
+
+.unity-button:active:enabled {
+    background-color: rgba(50, 50, 50, 1);
+    border-color: rgba(80, 80, 80, 1);
+}
+
+.unity-button:focus:enabled {
+    border-color: rgba(77, 144, 254, 1);
+}
+
 .unity-button:disabled {
     background-color: rgba(45, 45, 45, 1);
     border-color: rgba(55, 55, 55, 1);
@@ -188,6 +227,15 @@
     transition-timing-function: ease-out;
 }
 
+/* Every text input, a numeric, vector, rect, bounds or hash field's included:
+   only a TextField's input carries .unity-text-field__input, and Unity's own
+   rule draws the rest light. */
+.unity-base-text-field__input {
+    background-color: rgba(42, 42, 42, 1);
+    border-color: rgba(60, 60, 60, 1);
+    border-radius: 4px;
+}
+
 /* TextField states - based on actual class structure discovered via UIDebugger:
    TextField has: unity-base-field, unity-base-text-field, unity-text-field
    TextInput has: unity-base-text-field__input, unity-text-field__input */
@@ -201,6 +249,17 @@
 .unity-base-text-field:focus .unity-base-text-field__input {
     border-color: rgba(77, 144, 254, 1);
     background-color: rgba(52, 52, 52, 1);
+}
+
+/* Restated: Unity's enabled input borders. */
+.unity-base-text-field__input:hover:enabled,
+.unity-base-text-field:hover:enabled .unity-base-text-field__input {
+    border-color: rgba(100, 100, 100, 1);
+}
+
+.unity-base-text-field__input:focus:enabled,
+.unity-base-text-field:focus:enabled .unity-base-text-field__input {
+    border-color: rgba(77, 144, 254, 1);
 }
 
 .unity-text-field:disabled .unity-text-field__input,
@@ -232,6 +291,52 @@
 
 .unity-text-element--inner-input-field-component {
     --unity-cursor-color: rgba(220, 220, 220, 1);
+}
+
+/* ==========================================================================
+   DropdownField, PopupField, MaskField (via BasePopupField) and EnumField
+   USS classes: unity-base-popup-field, unity-base-popup-field__input,
+                unity-base-popup-field__text, unity-base-popup-field__arrow,
+                and their unity-enum-field counterparts
+   Drawn as an input field. Unity's state rules are restated under its own
+   selectors; Unity styles no EnumField state, so the theme states its own.
+   ========================================================================== */
+
+.unity-base-popup-field__input,
+.unity-enum-field__input {
+    background-color: rgba(42, 42, 42, 1);
+    border-color: rgba(60, 60, 60, 1);
+    border-radius: 4px;
+    color: rgba(230, 230, 230, 1);
+}
+
+.unity-base-popup-field__arrow,
+.unity-enum-field__arrow {
+    -unity-background-image-tint-color: rgba(220, 220, 220, 1);
+}
+
+.unity-base-popup-field:hover:enabled .unity-base-popup-field__input,
+.unity-enum-field:hover:enabled .unity-enum-field__input {
+    background-color: rgba(48, 48, 48, 1);
+    border-color: rgba(100, 100, 100, 1);
+}
+
+.unity-base-popup-field:active:enabled .unity-base-popup-field__input,
+.unity-enum-field:active:enabled .unity-enum-field__input {
+    background-color: rgba(52, 52, 52, 1);
+    border-color: rgba(100, 100, 100, 1);
+}
+
+.unity-base-popup-field:focus:enabled .unity-base-popup-field__input,
+.unity-enum-field:focus:enabled .unity-enum-field__input {
+    border-color: rgba(77, 144, 254, 1);
+}
+
+.unity-base-popup-field__input:disabled,
+.unity-enum-field__input:disabled {
+    background-color: rgba(35, 35, 35, 1);
+    border-color: rgba(50, 50, 50, 1);
+    color: rgba(128, 128, 128, 1);
 }
 
 /* ==========================================================================
@@ -276,9 +381,35 @@
     border-color: rgba(77, 144, 254, 1);
 }
 
+/* Restated: Unity's box states, ordered so the outcome matches the rules
+   above (hovered while pressed, checked, then focused), with the disabled box
+   before the disabled checked rule below that has to beat it. */
+.unity-toggle .unity-toggle__input:active:enabled .unity-toggle__checkmark {
+    border-color: rgba(80, 80, 80, 1);
+}
+
+.unity-toggle .unity-toggle__input:hover:enabled .unity-toggle__checkmark {
+    border-color: rgba(100, 100, 100, 1);
+}
+
+.unity-toggle .unity-toggle__input:checked .unity-toggle__checkmark,
+.unity-toggle .unity-toggle__input:hover:checked:enabled .unity-toggle__checkmark,
+.unity-toggle .unity-toggle__input:active:enabled:checked .unity-toggle__checkmark,
+.unity-toggle:focus:enabled .unity-toggle__input .unity-toggle__checkmark,
+.unity-toggle:focus:enabled .unity-toggle__input:checked .unity-toggle__checkmark {
+    border-color: rgba(77, 144, 254, 1);
+}
+
+/* A disabled box keeps a border lighter than the panel behind it, or an
+   unchecked one disappears on the dark background. */
+.unity-toggle .unity-toggle__input:disabled .unity-toggle__checkmark {
+    background-color: rgba(35, 35, 35, 1);
+    border-color: rgba(70, 70, 70, 1);
+}
+
 .unity-toggle:disabled .unity-toggle__checkmark {
     background-color: rgba(35, 35, 35, 1);
-    border-color: rgba(50, 50, 50, 1);
+    border-color: rgba(70, 70, 70, 1);
 }
 
 .unity-toggle:disabled:checked .unity-toggle__checkmark {
@@ -327,6 +458,28 @@
 }
 
 /* ==========================================================================
+   Foldout
+   Its arrow is a Toggle's checkmark, so every checkbox rule above reaches
+   it. Restated at the specificity of Unity's foldout rules, it stays Unity's
+   bare arrow (no box, no border, Unity's size and spacing), tinted like the
+   theme's text in place of Unity's light skin grey.
+   ========================================================================== */
+
+.unity-foldout__toggle .unity-toggle__input .unity-toggle__checkmark {
+    background-color: transparent;
+    border-color: transparent;
+    border-width: 0;
+    -unity-background-image-tint-color: rgba(220, 220, 220, 1);
+    width: 22px;
+    height: 22px;
+    margin: 0 4px 0 4px;
+}
+
+.unity-foldout__toggle .unity-toggle__input:disabled .unity-toggle__checkmark {
+    background-color: transparent;
+}
+
+/* ==========================================================================
    Slider (via BaseSlider)
    USS classes: unity-base-slider, unity-base-slider__input,
                 unity-base-slider__tracker, unity-base-slider__dragger,
@@ -356,16 +509,42 @@
     margin-bottom: 0;
 }
 
+/* Restated: Unity's tracker colour, its enabled hover and focus included. */
+.unity-base-slider .unity-base-slider__tracker,
+.unity-base-slider__tracker:hover:enabled,
+.unity-base-slider__tracker:focus:enabled,
+.unity-base-slider .unity-base-slider__tracker:hover:enabled {
+    background-color: rgba(60, 60, 60, 1);
+}
+
 .unity-base-slider__dragger {
-    width: 16px;
-    height: 16px;
-    background-color: rgba(180, 180, 180, 1);
-    border-width: 0;
-    border-radius: 8px;
-    margin-top: -5px;
     transition-property: background-color, scale;
     transition-duration: 150ms;
     transition-timing-function: ease-out;
+}
+
+/* Restated: Unity's dragger rules, which draw a bordered 8px by 24px bar,
+   per direction. Unity puts it at top: 50% on a horizontal track and
+   left: 50% on a vertical one, so half the thumb's size centres it. */
+.unity-base-slider .unity-base-slider__dragger {
+    background-color: rgba(180, 180, 180, 1);
+    border-width: 0;
+}
+
+.unity-base-slider--horizontal .unity-base-slider__dragger {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    margin: 0;
+    margin-top: -8px;
+}
+
+.unity-base-slider--vertical .unity-base-slider__dragger {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    margin: 0;
+    margin-left: -8px;
 }
 
 .unity-base-slider:hover .unity-base-slider__dragger {
@@ -402,6 +581,12 @@
 .unity-base-slider--horizontal .unity-base-slider__tracker {
     margin-top: 0;
     translate: 0 -50%;
+}
+
+/* A vertical tracker runs top: 0 to bottom: 0 in Unity's default theme, so
+   the 6px height above would shrink it to a square. */
+.unity-base-slider--vertical .unity-base-slider__tracker {
+    height: auto;
 }
 
 /* ==========================================================================
@@ -494,6 +679,11 @@
     background-color: transparent;
 }
 
+/* Restated: the hovered slider tracker above, inside a scroller. */
+.unity-scroller .unity-base-slider__tracker:hover:enabled {
+    background-color: transparent;
+}
+
 /* Hide the tracker element completely within scroller (scrollbar only, not Slider) */
 .unity-scroller #unity-tracker {
     display: none;
@@ -520,6 +710,15 @@
 }
 
 .unity-scroller:active .unity-base-slider__dragger {
+    background-color: rgba(120, 120, 120, 1);
+}
+
+/* Restated: Unity's hovered and pressed scroller dragger. */
+.unity-scroller .unity-base-slider__dragger:hover:enabled {
+    background-color: rgba(100, 100, 100, 1);
+}
+
+.unity-scroller .unity-base-slider__dragger:active:enabled {
     background-color: rgba(120, 120, 120, 1);
 }
 
@@ -598,4 +797,43 @@
 
 .unity-collection-view__item--selected:hover {
     background-color: rgba(77, 144, 254, 0.4);
+}
+
+/* Restated: Unity's enabled row hover, and its selected rows, which Unity
+   also gives white text. The last keeps a hovered selected row in a focused
+   list lighter, as the rules above do. */
+.unity-collection-view__item:hover:enabled {
+    background-color: rgba(55, 55, 55, 1);
+}
+
+.unity-collection-view:focus:enabled .unity-collection-view__item--selected {
+    background-color: rgba(77, 144, 254, 0.3);
+    color: rgba(220, 220, 220, 1);
+}
+
+.unity-collection-view__item--selected:hover:enabled,
+.unity-collection-view:focus:enabled .unity-collection-view__item--selected:hover {
+    background-color: rgba(77, 144, 254, 0.4);
+    color: rgba(220, 220, 220, 1);
+}
+
+/* ==========================================================================
+   ProgressBar
+   USS classes: unity-progress-bar, unity-progress-bar__background,
+                unity-progress-bar__progress, unity-progress-bar__title
+   ========================================================================== */
+
+.unity-progress-bar__background {
+    background-color: rgba(42, 42, 42, 1);
+    border-color: rgba(60, 60, 60, 1);
+    border-radius: 4px;
+}
+
+.unity-progress-bar__progress {
+    background-color: rgba(77, 144, 254, 1);
+    border-radius: 3px;
+}
+
+.unity-progress-bar__title {
+    color: rgba(230, 230, 230, 1);
 }
