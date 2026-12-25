@@ -964,18 +964,8 @@ namespace OneJS {
                 if (IsNumericType(sourceType)) {
                     return Enum.ToObject(targetType, Convert.ToInt64(value));
                 }
-                if (sourceType == typeof(string)) {
-                    var strValue = (string)value;
-                    try {
-                        return Enum.Parse(targetType, strValue, ignoreCase: true);
-                    } catch {
-                        var pascalCase = ConvertToPascalCase(strValue);
-                        if (pascalCase != strValue) {
-                            try {
-                                return Enum.Parse(targetType, pascalCase, ignoreCase: true);
-                            } catch { }
-                        }
-                    }
+                if (sourceType == typeof(string) && TryParseEnum(targetType, (string)value, out var enumFromName)) {
+                    return enumFromName;
                 }
             }
 
@@ -985,29 +975,14 @@ namespace OneJS {
                 if (genDef.FullName == "UnityEngine.UIElements.StyleEnum`1") {
                     var enumType = targetType.GetGenericArguments()[0];
                     if (IsNumericType(sourceType)) {
-                        var enumVal = Enum.ToObject(enumType, Convert.ToInt64(value));
-                        return Activator.CreateInstance(targetType, enumVal);
+                        return Activator.CreateInstance(targetType, Enum.ToObject(enumType, Convert.ToInt64(value)));
                     }
                     if (sourceType == enumType) {
                         return Activator.CreateInstance(targetType, value);
                     }
                     // Handle string -> enum parsing (e.g., "row" -> FlexDirection.Row)
-                    if (sourceType == typeof(string)) {
-                        var strValue = (string)value;
-                        try {
-                            // Try case-insensitive parse
-                            var enumVal = Enum.Parse(enumType, strValue, ignoreCase: true);
-                            return Activator.CreateInstance(targetType, enumVal);
-                        } catch {
-                            // Try PascalCase conversion (e.g., "flex-start" -> "FlexStart")
-                            var pascalCase = ConvertToPascalCase(strValue);
-                            if (pascalCase != strValue) {
-                                try {
-                                    var enumVal = Enum.Parse(enumType, pascalCase, ignoreCase: true);
-                                    return Activator.CreateInstance(targetType, enumVal);
-                                } catch { }
-                            }
-                        }
+                    if (sourceType == typeof(string) && TryParseEnum(enumType, (string)value, out var enumVal)) {
+                        return Activator.CreateInstance(targetType, enumVal);
                     }
                 }
             }
@@ -1116,6 +1091,17 @@ namespace OneJS {
                    t == typeof(long) || t == typeof(short) || t == typeof(byte) ||
                    t == typeof(uint) || t == typeof(ulong) || t == typeof(ushort) ||
                    t == typeof(sbyte) || t == typeof(decimal);
+        }
+
+        /// <summary>
+        /// An enum's value from its C# name or its CSS spelling ("FlexStart", "flex-start"), in any case.
+        /// False for a name it does not have. Never throws: styles go through here on every render,
+        /// and a caught exception costs far more than the parse.
+        /// </summary>
+        internal static bool TryParseEnum(Type enumType, string name, out object value) {
+            if (Enum.TryParse(enumType, name, ignoreCase: true, out value)) return true;
+            var pascalCase = ConvertToPascalCase(name);
+            return pascalCase != name && Enum.TryParse(enumType, pascalCase, ignoreCase: true, out value);
         }
 
         /// <summary>
