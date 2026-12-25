@@ -152,7 +152,7 @@ namespace OneJS {
             Stop(afterOnStop);
             Create(root, workingDir, configure);
             if (!string.IsNullOrEmpty(snapshot))
-                Bridge.Eval($"globalThis.__onejsReloadSnapshot = '{RunnerUtils.EscapeJsString(snapshot)}'", "keep-state.js");
+                Bridge.Eval($"globalThis.__onejsReloadSnapshot = '{RunnerUtils.EscapeJsString(snapshot)}'; 0", "keep-state.js");
             Run(code, filename);
             InvokeOnPlay();
             LastReloadReport = keepState ? TakeReloadReport() : null;

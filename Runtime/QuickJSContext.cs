@@ -109,7 +109,7 @@ namespace OneJS {
                     Debug.LogWarning(
                         $"[QuickJSContext] Eval output may have been truncated at {_buffer.Length} bytes. " +
                         "Consider increasing buffer size or avoiding large return values from eval. " +
-                        "File: {filename}");
+                        $"File: {filename}");
                 }
 
                 // Run GC to trigger FinalizationRegistry callbacks (which free C# handles).
