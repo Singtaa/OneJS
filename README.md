@@ -64,7 +64,19 @@ whole terminal recipe: https://onejs.com/docs/ai-setup
 git clone https://github.com/Singtaa/OneJS.git Assets/OneJS
 ```
 
-The Asset Store package (linked from [onejs.com](https://onejs.com)) bundles this runtime with premade `onejs-ui` themes (Pixel, Kawaii, Sketch) and sample packs (Game HUD, Inventory, Shader Effects).
+The Asset Store package (linked from [onejs.com](https://onejs.com)) is this runtime with a demo scene.
+
+## Themes
+
+Seven finished game UI themes: Sketch, Royal, Kawaii, Pixel, Orbit, Jelly and Volt. See and play them at [onejs.com/themes](https://onejs.com/themes). They are a download for owners of OneJS on the Asset Store, not files in this repository or in the package, and they work with either install.
+
+Tell your AI agent "Add the Sketch theme from OneJS to my Unity project". The agent asks for your Asset Store invoice number and runs this in the Unity project's folder ([all the steps](https://onejs.com/themes/agents)):
+
+```bash
+npx -y ojplay@latest theme add sketch --invoice <number>
+```
+
+By hand: **Tools > OneJS > Get Themes** in Unity.
 
 ## AI Skills
 

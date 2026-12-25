@@ -1,3 +1,20 @@
+# [2026-12-24] v3.9.24
+
+Themes are now a download for OneJS owners at onejs.com/themes, seven of them, so the Asset Store package no longer carries any. A theme already in your project stays there.
+
+- **Tools > OneJS > Get Themes** opens the themes page
+- The Asset Store package has one small demo scene in place of the themes and samples
+- New apps get onejs-ui 0.0.7, which adds the game parts the new themes draw
+- An emoji typed in a text field keeps its key event
+
+# [2026-12-24] v3.9.23
+
+Stylesheets that load a font or an image with `resource()` keep their styles in built games on Unity 6.5 and later. Before this, such a stylesheet worked in the editor and lost every style in an IL2CPP build, the web included.
+
+- Stylesheets with `resource()` work in IL2CPP players on Unity 6.5 and later
+- USS compiles faster at runtime (thanks to Lucas)
+- A program that reads the 3D scene sees moving bodies where they stand in the same frame
+
 # [2026-12-21] v3.9.22
 
 Players are much smaller: a fresh template app on Windows adds 3.7 MB over an empty scene, down from 16.6 MB. Characters dressed in many skinned meshes stay on the GPU in large crowds.

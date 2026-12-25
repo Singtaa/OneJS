@@ -26,6 +26,8 @@ namespace OneJS.Tests.Models {
         // silhouette pixels, under the sun alone and the ambient alone, and 8ba1606 itself reads
         // these bytes there, so that version keeps its own record.
         static readonly Dictionary<string, string> Before67 = new() {
+            // Read on Unity 6000.7.0f1 at e7b3090: the bytes Before holds for this GPU, so 6.7 changed nothing here.
+            ["NVIDIA GeForce RTX 3080"] = "cd14a11db9479fd390fb4e0e57fddd79",
             // OneJS reflections 8ba1606, Metal, Unity 6000.7.0f1.
             ["Apple M4 Pro"] = "8ea36e782c18564b86fbbf78a7fc4b5a",
         };

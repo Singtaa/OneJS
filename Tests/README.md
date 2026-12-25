@@ -54,6 +54,7 @@ PlayMode (`Tests/*.cs`):
 | `ControlAlignmentPlaymodeTests.cs` | Each control's visible part centred in its box, so an `align-items: center` row lines up |
 | `ThemeStatePlaymodeTests.cs` | The default theme's own values win in each control state (hover, pressed, focus, checked, disabled) on every Unity version, over the more specific rules of Unity's default theme it imports; a vertical slider's track and thumb |
 | `FontFromBytesTests.cs` | A font from a file's bytes (`Fonts.FromBytes`): glyphs drawn, one cached file per font, null for bytes that are not one; `fontFamily` and `unityFontDefinition` taking it, a name refused; `Release` the frame a font drew new glyphs leaving the next text updates clean |
+| `JsonTextTests.cs` | Text escaped for JSON: quotes, control characters, a whole emoji as it is and half of one written out |
 | `FilterStylePlaymodeTests.cs` | `filter` and `backdrop-filter` from a compiled sheet and an inline style, the inline parser held to Unity's sheet reader; `none`, and a removed inline filter falling back to the sheet's |
 | `TreeViewBridgeTests.cs` | `TreeViewBridge` parallel-array contract (mirrors onejs-react's `treeview.test.tsx`) |
 | `ShaderFXTests.cs` | ShaderFX render-target lifecycle against real layout, uniform marshalling, ramp/texture caching |
@@ -86,7 +87,6 @@ EditMode (`Tests/Editor/`):
 | `JSRunnerInitializeReportingTests.cs` | What Initialize Project reports when it cannot create anything |
 | `JSRunnerUIDocumentOwnershipTests.cs` | Which UIDocument JSRunner may remove |
 | `PackUtilsTests.cs` | String escaping, path calculation, file extraction, stylesheets |
-| `PremadePackTests.cs` | The shipped `Assets/Singtaa/Premade/` pack **assets**: metadata completeness, path-safe slugs, unique identities, resolvable payloads, extraction round-trip |
 | `EventIdContractTests.cs` | Event type ids agree between `QuickJSUIBridge.cs` and the bootstrap |
 | `StructSerializationTests.cs` | The JSON a data-only struct becomes in JS |
 | `BoundGenericStaticTests.cs` | Static properties, fields and consts of a constructed generic (`Box(Int32).Count`) read their values; its methods stay callable and cross once to be known |

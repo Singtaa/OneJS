@@ -497,8 +497,12 @@ namespace OneJS.CustomStyleSheets {
             if (string.IsNullOrWhiteSpace(value)) return;
             value = value.Trim();
 
+            // Most values are a number, a colour or a word. A pattern is tried only on a value that holds the bracket
+            // or begins with the character it needs: every try costs microseconds in a WebGL build.
+            bool isCall = value.IndexOf('(') >= 0;
+
             // Try var() function
-            var varMatch = VarRegex.Match(value);
+            var varMatch = isCall ? VarRegex.Match(value) : Match.Empty;
             if (varMatch.Success) {
                 CompileVarFunction(varMatch.Groups[1].Value.Trim());
                 return;
@@ -511,14 +515,14 @@ namespace OneJS.CustomStyleSheets {
             }
 
             // Try url()
-            var urlMatch = UrlRegex.Match(value);
+            var urlMatch = isCall ? UrlRegex.Match(value) : Match.Empty;
             if (urlMatch.Success) {
                 LoadAndAddAsset(urlMatch.Groups[1].Value);
                 return;
             }
 
             // Try resource()
-            var resourceMatch = ResourceRegex.Match(value);
+            var resourceMatch = isCall ? ResourceRegex.Match(value) : Match.Empty;
             if (resourceMatch.Success) {
                 _builder.AddResourcePath(resourceMatch.Groups[1].Value);
                 return;
@@ -528,7 +532,7 @@ namespace OneJS.CustomStyleSheets {
             // hue-rotate(), drop-shadow() from 6.6...), written the way Unity's
             // importer writes them, function then argument count then arguments.
             // Which names exist is Unity's own table for this editor, not a list here.
-            var fnMatch = FunctionRegex.Match(value);
+            var fnMatch = isCall ? FunctionRegex.Match(value) : Match.Empty;
             if (fnMatch.Success && !RgbRegex.IsMatch(value)) {
                 string fnName = fnMatch.Groups[1].Value;
                 string inner = fnMatch.Groups[2].Value.Trim();
@@ -547,7 +551,9 @@ namespace OneJS.CustomStyleSheets {
 
             // Try number with unit. The numeric group permits multiple dots, so use
             // TryParse and fall through to keyword/enum handling on a malformed number.
-            var numMatch = NumberWithUnitRegex.Match(value);
+            // (\d is any Unicode digit, as char.IsDigit is.)
+            bool mayBeNumber = value[0] == '-' || value[0] == '.' || char.IsDigit(value[0]);
+            var numMatch = mayBeNumber ? NumberWithUnitRegex.Match(value) : Match.Empty;
             if (numMatch.Success && TryParseFloat(numMatch.Groups[1].Value, out float num)) {
                 string unit = numMatch.Groups[2].Value;
 
@@ -580,12 +586,13 @@ namespace OneJS.CustomStyleSheets {
         /// <summary>A hex colour or rgb()/rgba(), as this compiler reads them. Shared with UssFilter.</summary>
         internal static bool TryParseColorFunctionOrHex(string value, out UnityEngine.Color color) {
             color = default;
-            if (ColorHexRegex.IsMatch(value) && ColorUtility.TryParseHtmlString(value, out color)) return true;
+            if (string.IsNullOrEmpty(value)) return false;
+            if (value[0] == '#' && ColorHexRegex.IsMatch(value) && ColorUtility.TryParseHtmlString(value, out color)) return true;
 
             // The numeric groups permit multiple dots (e.g. "1.2.3"), so guard every
             // parse and fall through on a malformed number rather than throwing (an
             // uncaught throw aborts the whole sheet).
-            var rgbMatch = RgbRegex.Match(value);
+            var rgbMatch = value.IndexOf('(') >= 0 ? RgbRegex.Match(value) : Match.Empty;
             if (rgbMatch.Success
                 && TryParseFloat(rgbMatch.Groups[1].Value, out float r)
                 && TryParseFloat(rgbMatch.Groups[2].Value, out float g)
