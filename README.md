@@ -64,7 +64,7 @@ whole terminal recipe: https://onejs.com/docs/ai-setup
 git clone https://github.com/Singtaa/OneJS.git Assets/OneJS
 ```
 
-The Asset Store package (linked from [onejs.com](https://onejs.com)) bundles this runtime with premade `onejs-ui` themes (Pixel, Kawaii, Sketch) and sample packs (Game HUD, Inventory, Shader Effects).
+The Asset Store package (linked from [onejs.com](https://onejs.com)) is this runtime with a demo scene. The finished game UI themes at [onejs.com/themes](https://onejs.com/themes) are included with it, as a download (in Unity: **Tools > OneJS > Get Themes**).
 
 ## AI Skills
 

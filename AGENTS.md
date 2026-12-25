@@ -108,7 +108,7 @@ Limits: no CSS grid, no `gap`, no `z-index` (paint order = sibling order), no bo
 
 ## Packs
 
-A `Pack` (ScriptableObject, **Create > OneJS > Pack**) packages source files and Unity object references as a drop-in content pack. This is how the Asset Store package ships its premade onejs-ui themes and samples (namespace `singtaa`).
+A `Pack` (ScriptableObject, **Create > OneJS > Pack**) packages source files and Unity object references as a drop-in content pack. The finished onejs-ui themes at https://onejs.com/themes are packs (namespace `singtaa`).
 
 Consuming one:
 
@@ -117,7 +117,7 @@ Consuming one:
 
 Semantics worth knowing: editor extraction never overwrites (refresh via the tab's **D** then **E**), player builds always re-extract with overwrite (extracted files are generated output; edits belong in the consumer's own files). Object entries (key → UnityEngine.Object) are reachable as `__pack("@ns/slug").key` with a generated `.d.ts`; the premade themes use only the file channel, so their `__pack()` entry is empty.
 
-Docs: https://onejs.com/docs/guides/packs and https://onejs.com/docs/onejs-ui/premade-themes. In the Asset Store package, `Assets/Singtaa/Premade/AGENTS.md` covers the premade content in depth.
+Docs: https://onejs.com/docs/guides/packs and https://onejs.com/docs/onejs-ui/premade-themes. To add a finished theme to a project, read https://onejs.com/themes/agents and follow it: the themes are included with OneJS from the Asset Store, as a download.
 
 ## C# interop
 

@@ -86,7 +86,6 @@ EditMode (`Tests/Editor/`):
 | `JSRunnerInitializeReportingTests.cs` | What Initialize Project reports when it cannot create anything |
 | `JSRunnerUIDocumentOwnershipTests.cs` | Which UIDocument JSRunner may remove |
 | `PackUtilsTests.cs` | String escaping, path calculation, file extraction, stylesheets |
-| `PremadePackTests.cs` | The shipped `Assets/Singtaa/Premade/` pack **assets**: metadata completeness, path-safe slugs, unique identities, resolvable payloads, extraction round-trip |
 | `EventIdContractTests.cs` | Event type ids agree between `QuickJSUIBridge.cs` and the bootstrap |
 | `StructSerializationTests.cs` | The JSON a data-only struct becomes in JS |
 | `BoundGenericStaticTests.cs` | Static properties, fields and consts of a constructed generic (`Box(Int32).Count`) read their values; its methods stay callable and cross once to be known |
