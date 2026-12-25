@@ -28,6 +28,7 @@ In WebGL builds, JavaScript runs directly in the browser's JS engine (V8/SpiderM
 |------|---------|
 | `OneJSWebGL.jslib` | Emscripten library implementing qjs_* functions |
 | `OneJSSLWeb.jslib` | Compiles shader language programs (WGSL or GLSL ES) on Unity's own device and draws them into a RenderTexture, on WebGPU inside Unity's own batch so a program sees this frame's scene; closure-private, reached only through `Runtime/SL/SLWeb.cs` |
+| `OneJSSimPass.jslib` | Sim passes: one WGSL source with a fixed group 0 layout, its compute stepped in submit order and drawn into the scene texture each frame inside Unity's own batch, after the scene; builds on OJSL's device and texture handles, reached only through `Runtime/Models/ModelBridge.SimPass.cs` |
 
 ## How It Works
 

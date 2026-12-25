@@ -11,7 +11,7 @@ Tests/
 ├── BuildValidation/             # Standalone player build test (see its README)
 ├── Fixtures/                    # PanelHost, text fixtures in Resources/, CustomElement~ React fixture (see its README)
 ├── Models/                      # Actor rendering, animation, and generic GLB fixtures
-├── WebGL~/                      # node tests for the two jslibs: node --test "Tests/WebGL~/qjs-eval.test.mjs" "Tests/WebGL~/slweb-batches.test.mjs"
+├── WebGL~/                      # node tests for the jslibs: node --test "Tests/WebGL~/qjs-eval.test.mjs" "Tests/WebGL~/slweb-batches.test.mjs" "Tests/WebGL~/simpass-batches.test.mjs"
 └── Resources/TestShaders/       # SimpleCompute.compute for the GPU tests
 ```
 

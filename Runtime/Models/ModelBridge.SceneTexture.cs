@@ -102,6 +102,7 @@ namespace OneJS.Models {
             }
             if (_clear != null) _clear.backgroundColor = _camera.backgroundColor;
             _camera.Render();
+            DrawSimPasses();
         }
 
         // The screen in physical pixels. Outside play mode Screen can report a window that is not the

@@ -1296,6 +1296,7 @@ namespace OneJS.Models {
             ClearScatters();
             // The camera goes with the root below, so there is no screen to give it back to.
             StopSceneTexture(restoreCamera: false);
+            StopSimPasses();
             StopSceneDepth();
             StopSky();
             StopWind();
