@@ -840,8 +840,10 @@ halves, a draw at the same time draws the same frame again, and a new program,
 a new size, `SetTime` or `ResetTime` makes the next frame frame 0. Frame 0 reads
 `Texture2D.blackTexture` (transparent black) instead of a half cleared first,
 because in a WebGPU player Unity submits its own clear at the end of the frame,
-after the page has drawn, and wiped the frames drawn over it (WebGL2 and
-native, which run in order, do not). The plan is
+and a program's first draw into a new texture is submitted before that (the
+page checks it alone first), so the clear wiped it. Every later draw is
+recorded into Unity's own batch and runs in order, as WebGL2 and native always
+do (`OneJSSLWeb.jslib` says how). The plan is
 committed only when a frame is drawn,
 so a program the page is still compiling steps by all the time that passed
 meanwhile. `AcceptsSteppedPrograms` is what a host checks before sending a
@@ -856,8 +858,8 @@ that have not drawn in this draw (`ShaderEffectBridge.Draws`, counted by
 `TickAll`, `Step` and the paint on layout), then binds their `Output`. So a
 reader sees this frame's picture, and a pass read twice draws once. `Output`
 is wherever the last frame is, a history half included, rebound every draw,
-because a Unity side copy would reach a WebGPU player's GPU after the page's
-draw. A pass keeps its picture raw like the previous frame (`ARGBHalf`,
+because a Unity side copy could reach a WebGPU player's GPU after the page's
+draw, when that draw is the first into its textures. A pass keeps its picture raw like the previous frame (`ARGBHalf`,
 linear), sizes itself as a fraction (`Scale`) of the picture it ends up in,
 and follows its reader's `SetTime`, `ResetTime` and `Step`. A binding that
 would close a cycle is refused with an error, so drawing never loops.

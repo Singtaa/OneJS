@@ -46,6 +46,16 @@
  * `// sampler <wrap> <filter>`, read here at compile time, and that wins. A
  * texture the program only measures or fetches from declares no WGSL sampler,
  * so none is bound for it.
+ *
+ * ON WEBGPU, ORDER IS THE BATCH'S. WebGL2 and native draw in the order things
+ * are called. Unity's WebGPU records a frame into command encoders and submits
+ * them at its end, so a program submitted by itself the moment it is drawn runs
+ * before everything Unity has recorded this frame: one reading `scene.texture`
+ * saw the scene of the frame before. So a program's pass is recorded into the
+ * encoder Unity has open, after what is already there (`watch`, `gpuDraw`).
+ * Because one invalid pass would cost Unity its whole batch, every new set of
+ * textures a program is drawn with is checked first, and what a waiting batch
+ * uses is not destroyed under it.
  */
 var OneJSSLWebLibrary = {
     $OJSL: {
@@ -280,12 +290,104 @@ var OneJSSLWebLibrary = {
         },
 
         // ------------------------------------------------------------ WebGPU
-        // Nothing to save: a pass on Unity's device with its own encoder, and
-        // submitted before Unity submits its frame, so the UI samples this
-        // frame's picture.
+        // Nothing to save: a pass of its own, in Unity's open encoder or in one
+        // submitted before it, so the UI samples this frame's picture.
+
+        // The device being watched, its own createCommandEncoder, and the batch
+        // Unity recorded into last: its encoder, whether a pass is open in it,
+        // whether it was submitted, and what waits for that.
+        watched: null,
+        makeEncoder: null,
+        batch: null,
+        maps: null,
+
+        // Follows Unity's encoders on `dev` from now on. On the device's own
+        // object, not the prototype, so another device on the page is left alone.
+        watch: function (dev) {
+            if (OJSL.watched === dev) return
+            OJSL.watched = dev
+            OJSL.batch = null
+            if (!OJSL.maps) OJSL.maps = { batches: new WeakMap(), users: new WeakMap(), ids: new WeakMap(), nextId: 1 }
+            var make = dev.createCommandEncoder, queue = dev.queue, submit = queue.submit
+            OJSL.makeEncoder = function (d) { return make.call(dev, d) }
+            dev.createCommandEncoder = function (d) {
+                var enc = make.call(dev, d)
+                OJSL.follow(enc)
+                return enc
+            }
+            queue.submit = function (buffers) {
+                submit.call(queue, buffers)
+                for (var i = 0; i < buffers.length; i++) {
+                    var batch = OJSL.maps.batches.get(buffers[i])
+                    if (!batch) continue
+                    batch.sent = true
+                    for (var k = 0; k < batch.after.length; k++) batch.after[k]()
+                    batch.after = []
+                }
+            }
+        },
+        follow: function (enc) {
+            var batch = OJSL.batch = { enc: enc, inPass: false, sent: false, after: [] }
+            var opens = function (begin) {
+                return function (d) {
+                    var pass = begin.call(enc, d), end = pass.end
+                    batch.inPass = true
+                    OJSL.batch = batch
+                    pass.end = function () {
+                        batch.inPass = false
+                        end.call(pass)
+                    }
+                    return pass
+                }
+            }
+            var finish = enc.finish
+            enc.beginRenderPass = opens(enc.beginRenderPass)
+            enc.beginComputePass = opens(enc.beginComputePass)
+            enc.finish = function (d) {
+                if (OJSL.batch === batch) OJSL.batch = null
+                var buffer = finish.call(enc, d)
+                OJSL.maps.batches.set(buffer, batch)
+                return buffer
+            }
+        },
+        // `t` (a texture or a buffer) is used by `batch`: a destroy before the
+        // batch is submitted waits for it, since a destroyed one fails the batch.
+        hold: function (t, batch) {
+            var known = OJSL.maps.users.has(t)
+            OJSL.maps.users.set(t, batch)
+            if (known) return
+            var destroy = t.destroy
+            t.destroy = function () {
+                var user = OJSL.maps.users.get(t)
+                if (user.sent) destroy.call(t)
+                else user.after.push(function () { destroy.call(t) })
+            }
+        },
+        // A uniform buffer of the program's no waiting batch reads: a write
+        // reaches the queue at once, before the batch that would read it.
+        uniformBuffer: function (dev, g) {
+            for (var i = 0; i < g.bufs.length; i++) {
+                var user = OJSL.maps.users.get(g.bufs[i])
+                if (!user || user.sent) return g.bufs[i]
+            }
+            var buf = dev.createBuffer({ size: (8 + OJSL.uniformFloats) * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+            g.bufs.push(buf)
+            return buf
+        },
+        // Names a set of textures, so a set the browser found valid is known again.
+        setKey: function (textures) {
+            var ids = OJSL.maps.ids, key = ""
+            for (var i = 0; i < textures.length; i++) {
+                var id = ids.get(textures[i])
+                if (!id) { id = OJSL.maps.nextId++; ids.set(textures[i], id) }
+                key += id + " "
+            }
+            return key
+        },
         gpuCompile: function (dev, p, wgsl) {
-            var g = { module: dev.createShaderModule({ code: wgsl, label: "sl " + p.id }), ready: 0, pipelines: {}, buf: null, slots: [],
-                sampled: {}, notes: OJSL.samplerNotes(wgsl) }
+            OJSL.watch(dev)
+            var g = { module: dev.createShaderModule({ code: wgsl, label: "sl " + p.id }), ready: 0, pipelines: {}, bufs: [], slots: [],
+                valid: {}, validCount: 0, sampled: {}, notes: OJSL.samplerNotes(wgsl) }
             // The emitter declares only the texture slots the program samples,
             // and the automatic layout has exactly those bindings, so they are
             // read back from the source rather than assumed from the C# side.
@@ -332,21 +434,22 @@ var OneJSSLWebLibrary = {
             }
             if (pl === null) return 0
 
-            if (!g.buf) g.buf = dev.createBuffer({ size: (8 + OJSL.uniformFloats) * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+            var buf = OJSL.uniformBuffer(dev, g)
             if (!OJSL.data) OJSL.data = new Float32Array(8 + OJSL.uniformFloats)
             var d = OJSL.data
             d[0] = w; d[1] = h; d[2] = secs; d[3] = frame
             d[4] = linear; d[5] = 0; d[6] = step; d[7] = 0
             d.set(uniforms, 8)
-            dev.queue.writeBuffer(g.buf, 0, d)
+            dev.queue.writeBuffer(buf, 0, d)
 
             if (!OJSL.views) OJSL.views = new WeakMap()
-            var entries = [{ binding: 0, resource: { buffer: g.buf } }]
+            var entries = [{ binding: 0, resource: { buffer: buf } }], used = [rt]
             for (var k = 0; k < g.slots.length; k++) {
                 var u = g.slots[k]
                 var t = u < tex.length ? tex[u] : null
                 var gt = t ? OJSL.gpuTexture(t[0]) : null
                 if (!gt) return OJSL.fail(p, "texture slot " + u + " has no GPU texture")
+                used.push(gt)
                 var view = OJSL.views.get(gt)
                 if (!view) { view = gt.createView(); OJSL.views.set(gt, view) }
                 var own = g.notes[u]
@@ -358,6 +461,7 @@ var OneJSSLWebLibrary = {
             if (g.prev) {
                 var pg = prev ? OJSL.gpuTexture(prev) : null
                 if (!pg) return OJSL.fail(p, "the program reads the previous frame and none was passed")
+                used.push(pg)
                 var pv = OJSL.views.get(pg)
                 if (!pv) { pv = pg.createView(); OJSL.views.set(pg, pv) }
                 entries.push({ binding: g.prev[0], resource: OJSL.gpuSampler(dev, 1, 1, 1) })
@@ -366,21 +470,45 @@ var OneJSSLWebLibrary = {
             var target_ = OJSL.views.get(rt)
             if (!target_) { target_ = rt.createView(); OJSL.views.set(rt, target_) }
 
-            // The first draw into each target is checked, so a bind group or
-            // pass that does not validate falls back rather than logging an
-            // uncaptured error every frame.
-            var verify = g.verified !== rt
-            if (verify) dev.pushErrorScope("validation")
-            var enc = dev.createCommandEncoder({ label: "sl " + p.id })
-            var pass = enc.beginRenderPass({ colorAttachments: [{ view: target_, loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] }] })
-            pass.setPipeline(pl)
-            pass.setBindGroup(0, dev.createBindGroup({ layout: pl.getBindGroupLayout(0), entries: entries }))
-            pass.draw(3)
-            pass.end()
-            dev.queue.submit([enc.finish()])
+            // The first draw with a set of textures is checked, so a bind group
+            // or pass that does not validate falls back rather than logging an
+            // uncaptured error every frame. Until the answer is in it has a batch
+            // of its own, unless what it reads or draws over is itself still
+            // waiting in Unity's: then only a copy that is never sent is checked.
+            var key = OJSL.setKey(used), verify = g.valid[key] === undefined, waits = false
+            for (var u_ = 0; u_ < used.length; u_++) {
+                var user = OJSL.maps.users.get(used[u_])
+                if (user && !user.sent) waits = true
+            }
+            var batch = (g.valid[key] || waits) && OJSL.batch && !OJSL.batch.inPass ? OJSL.batch : null
+            var record = function (enc) {
+                var pass = enc.beginRenderPass({ colorAttachments: [{ view: target_, loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] }] })
+                pass.setPipeline(pl)
+                pass.setBindGroup(0, dev.createBindGroup({ layout: pl.getBindGroupLayout(0), entries: entries }))
+                pass.draw(3)
+                pass.end()
+                return enc
+            }
             if (verify) {
-                g.verified = rt
-                dev.popErrorScope().then(function (err) { if (err) OJSL.fail(p, "draw: " + err.message) })
+                // A program on a resizing element meets new targets without end.
+                if (++g.validCount > 64) { g.valid = {}; g.validCount = 1 }
+                g.valid[key] = false
+                dev.pushErrorScope("validation")
+                if (batch) record(OJSL.makeEncoder()).finish()
+            }
+            if (batch) {
+                record(batch.enc)
+                OJSL.hold(buf, batch)
+                for (var h_ = 0; h_ < used.length; h_++) OJSL.hold(used[h_], batch)
+            } else {
+                dev.queue.submit([record(OJSL.makeEncoder({ label: "sl " + p.id })).finish()])
+            }
+            if (verify) {
+                var valid = g.valid
+                dev.popErrorScope().then(function (err) {
+                    if (err) OJSL.fail(p, "draw: " + err.message)
+                    else valid[key] = true
+                })
             }
             return 1
         },
@@ -490,7 +618,7 @@ var OneJSSLWebLibrary = {
         delete OJSL.loggedFail[id]
         var gl = p.gl ? OJSL.gl() : null
         if (gl) { gl.deleteProgram(p.gl.prog); gl.deleteShader(p.gl.fs) }
-        if (p.gpu && p.gpu.buf) p.gpu.buf.destroy()
+        if (p.gpu) for (var i = 0; i < p.gpu.bufs.length; i++) p.gpu.bufs[i].destroy()
     },
 }
 

@@ -61,7 +61,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test "Tests/WebGL~/qjs-eval.test.mjs"
+      - run: node --test "Tests/WebGL~/qjs-eval.test.mjs" "Tests/WebGL~/slweb-batches.test.mjs"
 
   # OneJS.ExCSS.dll and its .pdb are built from Auxiliary~/ExCSS/src, which Unity
   # never imports, so nothing else here would notice a DLL nobody rebuilt after a

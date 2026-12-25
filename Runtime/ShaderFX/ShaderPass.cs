@@ -607,8 +607,8 @@ namespace OneJS.ShaderFX {
             // the frame before, and straight into the target otherwise. Frame 0
             // reads transparent black, which is what a clear previous frame is,
             // rather than a half cleared first: in a WebGPU player Unity submits
-            // its own clear at the end of the frame, after the page has drawn,
-            // and would wipe the frame drawn over it.
+            // its own clear at the end of the frame, after a page's first draw
+            // into a new texture, and would wipe the frame drawn over it.
             var drawInto = keeps ? _history[into] : _rt;
             if (drawInto == null) return;
             Texture previous = !keeps ? null : frame == 0 ? Texture2D.blackTexture : _history[1 - into];
@@ -808,7 +808,7 @@ namespace OneJS.ShaderFX {
         ///
         /// Not done when the target is made (#131). In a WebGPU player Unity
         /// submits its commands at the end of the frame and the page submits
-        /// its draw at once, so a clear issued with the target reached the GPU
+        /// its first draw into a new target at once, so a clear issued with the target reached the GPU
         /// after the page's draw and wiped the frame. A page's draw writes
         /// every pixel, so a target it draws first needs no clear; a material
         /// still gets one just before its first draw, as it always has.
