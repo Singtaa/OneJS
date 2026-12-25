@@ -4,7 +4,7 @@ description: "Use this skill whenever the user wants to build or set up user int
 metadata:
   asset: "OneJS"
   publisher: "DragonGround"
-  asset-version: "3.9.23"
+  asset-version: "3.9.24"
   skill-version: "1.20.0"
   unity: "6000.3+"
   render-pipelines: "Built-in, URP, HDRP"

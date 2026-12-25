@@ -1,3 +1,12 @@
+# [2026-12-24] v3.9.24
+
+Themes are now a download for OneJS owners at onejs.com/themes, seven of them, so the Asset Store package no longer carries any. A theme already in your project stays there.
+
+- **Tools > OneJS > Get Themes** opens the themes page
+- The Asset Store package has one small demo scene in place of the themes and samples
+- New apps get onejs-ui 0.0.7, which adds the game parts the new themes draw
+- An emoji typed in a text field keeps its key event
+
 # [2026-12-24] v3.9.23
 
 Stylesheets that load a font or an image with `resource()` keep their styles in built games on Unity 6.5 and later. Before this, such a stylesheet worked in the editor and lost every style in an IL2CPP build, the web included.
