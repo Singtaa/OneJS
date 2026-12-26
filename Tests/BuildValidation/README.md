@@ -13,9 +13,9 @@ This system validates that OneJS works correctly in standalone builds by:
 
 ## Assembly Isolation
 
-The asmdef carries the define constraint `ONEJS_BUILD_VALIDATION || UNITY_EDITOR`, and `BuildValidationRunner`'s functionality is additionally wrapped in `#if ONEJS_BUILD_VALIDATION`. This ensures:
+The asmdef carries the define constraints `ONEJS_BUILD_VALIDATION || UNITY_EDITOR` and `ONEJS_BUILD_VALIDATION || ONEJS_TESTS`, and `BuildValidationRunner`'s functionality is additionally wrapped in `#if ONEJS_BUILD_VALIDATION`. This ensures:
 
-1. **The class exists in the editor**: can be added to scenes and referenced while authoring
+1. **The class exists in the editor, where OneJS's tests are on** (`ONEJS_TESTS`): can be added to scenes and referenced while authoring
 2. **Functionality only runs in validation builds**: the test uses `BuildPlayerOptions.extraScriptingDefines` to enable it, which also satisfies the constraint so the assembly compiles into that build
 3. **User builds ship no test code at all**: without the define, the assembly is not compiled into a player, so `OneJS.BuildValidation.dll` never appears in `Managed/` (verified with a real standalone build)
 

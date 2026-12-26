@@ -11,7 +11,8 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [
-        "ONEJS_BUILD_VALIDATION || UNITY_EDITOR"
+        "ONEJS_BUILD_VALIDATION || UNITY_EDITOR",
+        "ONEJS_BUILD_VALIDATION || ONEJS_TESTS"
     ],
     "versionDefines": [],
     "noEngineReferences": false

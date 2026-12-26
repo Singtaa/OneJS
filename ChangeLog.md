@@ -1,3 +1,18 @@
+# [2026-12-26] v3.9.25
+
+Player builds now minify your app's JavaScript, and a new switch, Precompile Styles, prepares an app's styles during the build so it starts sooner. Both need onejs-unity 0.11.4: new apps have it, and `npm update onejs-unity` brings it to an app on 0.11.
+
+- **Precompile Styles**, on JSRunner's Build tab, compiles the app's style sheets into the player; it starts off
+- Player builds minify the app's JavaScript, and `minify: false` in `esbuild.config.mjs` turns that off
+- OneJS's own tests no longer compile in your project
+- New apps get ojplay 0.21, onejs-ui 0.0.8 and onejs-unity 0.11.4
+- Unity model packs load as actors and unload whole
+- Particles can be simulated on the graphics card in WebGPU builds
+- `LiveObjects` counts what is alive and what it costs in memory
+- A program that reads the 3D scene sees the scene of its own frame on WebGPU
+- Loaded meshes and pictures can be kept without a second copy in memory
+- A character of many skinned parts writes each joint once a pose
+
 # [2026-12-24] v3.9.24
 
 Themes are now a download for OneJS owners at onejs.com/themes, seven of them, so the Asset Store package no longer carries any. A theme already in your project stays there.

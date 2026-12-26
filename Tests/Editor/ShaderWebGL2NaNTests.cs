@@ -178,6 +178,7 @@ namespace OneJS.Tests.Editor {
         }
 
         [Test]
+        [Timeout(900000)] // compiles every shader for WebGL 2: over 150 s on a quiet PC, and the default limit is 180
         public void NoShaderInThePackageHoldsANaNOrAComputedIntInAFloatForWebGL2() {
             var root = PackageRoot();
             var shaders = AssetDatabase.FindAssets("t:Shader", new[] { root })

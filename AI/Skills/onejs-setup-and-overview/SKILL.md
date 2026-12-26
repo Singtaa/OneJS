@@ -4,15 +4,15 @@ description: "Use this skill whenever the user wants to build or set up user int
 metadata:
   asset: "OneJS"
   publisher: "DragonGround"
-  asset-version: "3.9.24"
-  skill-version: "1.20.0"
+  asset-version: "3.9.25"
+  skill-version: "1.21.0"
   unity: "6000.3+"
   render-pipelines: "Built-in, URP, HDRP"
   category: "tools/gui"
   asset-store-url: "https://assetstore.unity.com/packages/tools/gui/onejs-221317"
   documentation-url: "https://onejs.com/docs"
   support-url: "https://discord.gg/dwnYFte6SF"
-  last-verified: "2026-12-24"
+  last-verified: "2026-12-26"
 ---
 
 # Set Up a OneJS Project
@@ -424,6 +424,14 @@ Fix: add `"com.unity.inputsystem": "1.19.0"` to `Packages/manifest.json`, and se
 **The build has no user interface, but the editor did.**
 Cause: the bundle was not built before the player build.
 Fix: run `npm run build` in `~/`, then build. The bundle ships as a serialized TextAsset, so StreamingAssets is not involved.
+
+**The app starts slowly in a player, and it has a lot of styles.**
+Cause: a player compiles the app's style sheets (Tailwind, CSS modules, plain USS) as it starts.
+Fix: with OneJS 3.9.25 and onejs-unity 0.11.4 or newer, turn on **Precompile Styles** in the inspector's Build tab. The player build then compiles them, for a slightly larger build. Styles the app writes while it runs still compile there.
+
+**An error in a player names minified code.**
+Cause: since onejs-unity 0.11.4 a player build minifies the app's JavaScript.
+Fix: keep **Include Source Map** on in the Build tab, which maps errors back to the source lines. `minify: false` in `oneJSConfig` turns minifying off.
 
 **One app in a multi-app build shows OneJS's default placeholder instead of its own user interface.**
 Cause: that runner got no bundle. A player build builds every JSRunner in a scene or a prefab, so the usual reasons are that its GameObject is inactive, its component is disabled, or **Exclude From Build** is on it.
