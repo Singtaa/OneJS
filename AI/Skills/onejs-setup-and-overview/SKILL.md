@@ -5,14 +5,14 @@ metadata:
   asset: "OneJS"
   publisher: "DragonGround"
   asset-version: "3.9.24"
-  skill-version: "1.20.0"
+  skill-version: "1.21.0"
   unity: "6000.3+"
   render-pipelines: "Built-in, URP, HDRP"
   category: "tools/gui"
   asset-store-url: "https://assetstore.unity.com/packages/tools/gui/onejs-221317"
   documentation-url: "https://onejs.com/docs"
   support-url: "https://discord.gg/dwnYFte6SF"
-  last-verified: "2026-12-24"
+  last-verified: "2026-12-26"
 ---
 
 # Set Up a OneJS Project
@@ -241,6 +241,14 @@ For a program built by code rather than written by hand, `sl.program` records th
 **Steps.** Run `unity run <project> -- -nographics -executeMethod OneJS.Editor.ProjectSetup.Initialize`, or without Unity's CLI `<editor> -batchmode -nographics -quit -projectPath <project> -executeMethod OneJS.Editor.ProjectSetup.Initialize -logFile -`. Then run `npm install` and `npm run build` in the working directory it logs.
 
 **Expected result.** Exit code 0, the log line `[OneJS] App in <scene> is set up. Working directory: <path>`, and after the build the same layout the button produces, with `app.js.txt` written. A non-zero exit means a runner could not be set up; the warnings above it say why. The last line names the scene to open before entering Play mode: the editor reopens the scene it had last, which in a new project is Untitled, and Play there shows an empty Game view.
+
+### Workflow: Test a web build quickly
+
+**Goal.** See a change in the browser without the wait of a full build.
+
+**Steps.** A C# change makes Unity compile the whole player again; a TypeScript change does not. Between web builds, keep changes in TypeScript: hold the colors, positions and speeds you will tune there and pass them to C#, and play sound with `onejs-unity/audio` instead of your own C#. Put build settings (splash screen, render scaling, stripping) into the first build. https://onejs.com/docs/guides/building#test-a-web-build-quickly has a build method with fast settings; make the last build with the normal ones.
+
+**Expected result.** After the first build, a rebuild for a TypeScript change takes a fraction of the time of one for a C# change.
 
 ## Verification
 
