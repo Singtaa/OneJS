@@ -28,6 +28,7 @@ UnityEngine.UIElements.StyleSheet asset
 | `ExCSS.Unity.dll` | Tombstone: an empty assembly enabled on no platform. It held the parser until 3.9.14, under the name of the Unity editor's own ExCSS, which it shadowed (#154). Importing a package never deletes a file, so this path keeps a harmless one |
 | `StyleSheetBuilderWrapper.cs` | Reflection wrapper for Unity's internal `StyleSheetBuilder`. `BuildTo` also stamps the sheet with Unity 6.7's serialization layout, which the importer gives `.uss` assets; without it each runtime sheet logs "imported with an older serialization layout (stamp 0)" on first use |
 | `UssCompiler.cs` | Main compiler that translates ExCSS AST to StyleSheetBuilder calls |
+| `PrecompiledStyles.cs` | The sheets a player build compiled ahead of time, keyed by a hash of the text each came from |
 | `UnityThemes/UnityDefaultRuntimeTheme.tss` | Default runtime theme: JSRunner's `_defaultThemeStylesheet`, assigned to the PanelSettings it creates |
 
 ## Usage
@@ -39,6 +40,12 @@ compiler.Compile(styleSheet, ".my-class { color: red; padding: 10px; }");
 element.styleSheets.Add(styleSheet);
 // compiler.Diagnostics lists declarations UI Toolkit will ignore (unknown property, empty value)
 ```
+
+## Precompiled sheets
+
+With Precompile Styles on, a player build runs `UssCompiler` in the editor over every sheet in the app's bundle and ships the results in one `PrecompiledStyles` asset. `QuickJSUIBridge.CompileStyleSheet` looks its text up there first and compiles only what it does not find, so app code is the same either way, and a sheet the app writes while it runs, or one with `url()`, compiles as before. The compiler is made by the first sheet that needs it, so an app whose sheets are all precompiled never loads ExCSS.
+
+The sheets belong to the asset. The bridge takes one off the panel and never destroys it, and the same text under a second name is compiled, since one sheet can be on an element once. The editor never looks: it compiles what is on disk now.
 
 ## Supported Features
 

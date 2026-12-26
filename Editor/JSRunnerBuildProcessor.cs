@@ -53,6 +53,12 @@ namespace OneJS.Editor {
         /// <summary>Bundles already built for this player, so an app reached twice builds once.</summary>
         static HashSet<string> _playerBundlesBuilt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>The style sheets each rebuilt app's bundle holds, by the bundle's full path.</summary>
+        static Dictionary<string, List<string>> _bundleSheets = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The bundles a runner with Precompile Styles on ships.</summary>
+        static HashSet<string> _precompiledBundles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Root carts already built for this player, by folder, so two runners of one cart build it once.</summary>
         static HashSet<string> _cartsBuilt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -200,6 +206,8 @@ namespace OneJS.Editor {
             _shippedBundles.Clear();
             _runnersSeen = 0;
             _playerBundlesBuilt.Clear();
+            _bundleSheets.Clear();
+            _precompiledBundles.Clear();
             _cartsBuilt.Clear();
             _cartFiles.Clear();
             RootCarts.Invalidate();
@@ -211,8 +219,8 @@ namespace OneJS.Editor {
             // place in the asset commit and their claim in the collision check.
             if (!_preparedThisBuild) ResetForBuild();
             _preparedThisBuild = false;
-            // OnPostprocessBuild removes the carts' copy after a build that succeeds; this
-            // covers one that fails, once Unity is done with it.
+            // OnPostprocessBuild removes the carts' copy and the precompiled styles after a
+            // build that succeeds; this covers one that fails, once Unity is done with it.
             ScheduleCartFilesRemoval();
 
             Debug.Log("[JSRunner] Processing JSRunner components in build scenes...");
@@ -236,6 +244,9 @@ namespace OneJS.Editor {
             // Every scene has been walked, so the full set of apps is known and
             // the shared asset folder can be resolved in one pass.
             CommitAssets(_runnersSeen > 0);
+
+            PrecompiledStylesBuilder.Write(_precompiledBundles
+                .Where(b => _bundleSheets.ContainsKey(b)).SelectMany(b => _bundleSheets[b]));
 
             // Refresh asset database to pick up new TextAssets
             if (_createdAssets.Count > 0) {
@@ -404,10 +415,25 @@ namespace OneJS.Editor {
                 !string.Equals(AssetDatabase.GetAssetPath(runner.BundleAsset), bundleAsset, StringComparison.OrdinalIgnoreCase)) {
                 return;
             }
+            // Per runner, ahead of the once-per-bundle check: of two runners that
+            // share an app, either one can ask for its styles.
+            if (runner.PrecompileStyles) _precompiledBundles.Add(Path.GetFullPath(bundlePath));
             if (!_playerBundlesBuilt.Add(Path.GetFullPath(bundlePath))) return;
 
             var name = runner.gameObject.name;
-            var result = PlayerBundle.BuildForPlayer(runner.WorkingDirFullPath, bundlePath, name);
+            var manifest = Path.Combine(Path.GetTempPath(), $"onejs-styles-{Guid.NewGuid():N}.jsonl");
+            PlayerBundle.Result result;
+            try {
+                result = PlayerBundle.BuildForPlayer(runner.WorkingDirFullPath, bundlePath, name, manifest);
+                _bundleSheets[Path.GetFullPath(bundlePath)] = PrecompiledStylesBuilder.ReadManifest(manifest);
+                if (runner.PrecompileStyles && !File.Exists(manifest)) {
+                    Debug.LogWarning($"[JSRunner] {name} has Precompile Styles on, and its build listed no style sheets, " +
+                        "so its styles are compiled when the app starts. Listing them needs onejs-unity 0.11.4 or later, " +
+                        $"and a build with oneJSConfig (npm update onejs-unity in {runner.WorkingDirFullPath}).", runner);
+                }
+            } finally {
+                if (File.Exists(manifest)) File.Delete(manifest);
+            }
             if (result.Outcome == PlayerBundle.Outcome.Built) {
                 Debug.Log($"[JSRunner] Built {name} for the player with NODE_ENV=production: {bundleAsset}");
                 // The player packs the imported asset, not the file, so the new
@@ -848,6 +874,7 @@ namespace OneJS.Editor {
             EditorApplication.update -= RemoveCartFilesAfterBuild;
             _cartFilesRemovalScheduled = false;
             RemoveCartFilesFromProject();
+            PrecompiledStylesBuilder.Remove();
         }
 
         /// <summary>
@@ -1198,6 +1225,7 @@ namespace OneJS.Editor {
 
             // The player has the carts' files too, so the project's copy goes.
             RemoveCartFilesFromProject();
+            PrecompiledStylesBuilder.Remove();
 
             if (_createdAssets.Count > 0) {
                 Debug.Log($"[JSRunner] Build complete. {_createdAssets.Count} asset(s) created/updated.");

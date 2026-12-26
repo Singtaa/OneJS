@@ -18,8 +18,10 @@ namespace OneJS {
         readonly VisualElement _root;
         readonly StringBuilder _sb = new(256);
         readonly string _workingDir;
-        readonly UssCompiler _ussCompiler;
+        UssCompiler _ussCompiler; // made by the first sheet that has to be compiled
+        IReadOnlyList<UssCompiler.UssDiagnostic> _lastStyleDiagnostics = Array.Empty<UssCompiler.UssDiagnostic>();
         readonly Dictionary<string, StyleSheet> _jsStyleSheets = new(); // Track JS-loaded stylesheets by name
+        readonly HashSet<StyleSheet> _precompiledInUse = new(); // the ones among them that belong to PrecompiledStyles
         bool _disposed;
         bool _countedLive; // Whether this bridge incremented _liveBridgeCount (guards a ctor that throws before counting).
         float _startTime;
@@ -188,7 +190,6 @@ namespace OneJS {
             _root = root ?? throw new ArgumentNullException(nameof(root));
             _workingDir = workingDir ?? "";
             _ctx = new QuickJSContext(bufferSize);
-            _ussCompiler = new UssCompiler(_workingDir);
             _startTime = Time.realtimeSinceStartup;
             _wsContextId = WebSocketBridge.RegisterContext();
 
@@ -238,7 +239,8 @@ namespace OneJS {
         }
 
         /// <summary>
-        /// Compile a USS string and apply it to the root element.
+        /// Compile a USS string and apply it to the root element. A player whose build
+        /// compiled this text ahead of time (PrecompiledStyles) applies that sheet instead.
         /// If a stylesheet with the same name already exists, it will be replaced (deduplication).
         /// </summary>
         /// <param name="ussContent">USS content</param>
@@ -248,15 +250,24 @@ namespace OneJS {
             try {
                 // Remove existing stylesheet with same name (deduplication for hot reload)
                 if (_jsStyleSheets.TryGetValue(name, out var existing)) {
-                    _root.styleSheets.Remove(existing);
-                    UnityEngine.Object.DestroyImmediate(existing);
+                    TakeOff(existing);
                     _jsStyleSheets.Remove(name);
                 }
 
-                var styleSheet = ScriptableObject.CreateInstance<StyleSheet>();
-                styleSheet.name = name;
-                _ussCompiler.Compile(styleSheet, ussContent);
-                WarnAboutDiagnostics(name);
+                // One sheet can be on the root once. The same text under a second
+                // name is compiled, so that each name still adds and removes its own.
+                var shipped = PrecompiledStyles.Shipped;
+                var styleSheet = shipped != null ? shipped.Find(ussContent) : null;
+                if (styleSheet != null && _precompiledInUse.Add(styleSheet)) {
+                    _lastStyleDiagnostics = Array.Empty<UssCompiler.UssDiagnostic>();
+                } else {
+                    styleSheet = ScriptableObject.CreateInstance<StyleSheet>();
+                    styleSheet.name = name;
+                    _ussCompiler ??= new UssCompiler(_workingDir);
+                    _lastStyleDiagnostics = _ussCompiler.Diagnostics;
+                    _ussCompiler.Compile(styleSheet, ussContent);
+                    WarnAboutDiagnostics(name);
+                }
                 _root.styleSheets.Add(styleSheet);
                 _jsStyleSheets[name] = styleSheet;
                 return true;
@@ -271,10 +282,16 @@ namespace OneJS {
         /// declarations the tolerant parse kept but UI Toolkit will ignore.
         /// Empty when the last sheet was clean. Primarily for tests.
         /// </summary>
-        public IReadOnlyList<UssCompiler.UssDiagnostic> LastStyleDiagnostics => _ussCompiler.Diagnostics;
+        public IReadOnlyList<UssCompiler.UssDiagnostic> LastStyleDiagnostics => _lastStyleDiagnostics;
+
+        /// <summary>Takes a sheet off the root, and destroys it unless it belongs to PrecompiledStyles.</summary>
+        void TakeOff(StyleSheet styleSheet) {
+            _root.styleSheets.Remove(styleSheet);
+            if (!_precompiledInUse.Remove(styleSheet)) UnityEngine.Object.DestroyImmediate(styleSheet);
+        }
 
         void WarnAboutDiagnostics(string sheetName) {
-            var diags = _ussCompiler.Diagnostics;
+            var diags = _lastStyleDiagnostics;
             if (diags.Count == 0) return;
             var sb = new StringBuilder(128);
             sb.Append("[OneJS] Stylesheet '").Append(sheetName).Append("': ")
@@ -299,8 +316,7 @@ namespace OneJS {
                 return false;
             }
 
-            _root.styleSheets.Remove(styleSheet);
-            UnityEngine.Object.DestroyImmediate(styleSheet);
+            TakeOff(styleSheet);
             _jsStyleSheets.Remove(name);
             return true;
         }
@@ -313,8 +329,7 @@ namespace OneJS {
         public int ClearStyleSheets() {
             int count = _jsStyleSheets.Count;
             foreach (var kvp in _jsStyleSheets) {
-                _root.styleSheets.Remove(kvp.Value);
-                UnityEngine.Object.DestroyImmediate(kvp.Value);
+                TakeOff(kvp.Value);
             }
             _jsStyleSheets.Clear();
             return count;

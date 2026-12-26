@@ -59,8 +59,8 @@ namespace OneJS.CustomStyleSheets {
             _styleSelectorPartType = RequireType(assembly, "UnityEngine.UIElements.StyleSelectorPart");
             _styleSelectorRelationshipType = RequireType(assembly, "UnityEngine.UIElements.StyleSelectorRelationship");
 
-            // Cache member references. One that is missing is reported by Call and Set, when a sheet needs it: this
-            // constructor runs with the bridge's, where a throw would take the whole UI down instead of one sheet.
+            // Cache member references. One that is missing is reported by Call and Set, when a sheet needs it, so a
+            // sheet that does not need it still compiles.
             _buildTo = _builderType.GetMethod("BuildTo", new[] { typeof(StyleSheet) });
             _beginRule = _builderType.GetMethod("BeginRule", new[] { typeof(int) });
             _endRule = _builderType.GetMethod("EndRule", Type.EmptyTypes);

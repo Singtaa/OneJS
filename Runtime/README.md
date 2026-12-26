@@ -102,6 +102,7 @@ For WebGL details, see `../Plugins/WebGL/README.md`; for the native libraries, `
 | `Input/InputBridge.cs` | Input System bridge for keyboard, mouse, gamepad, touch, and which pointer pressed last (`GetPointerType`); its own assembly, built only when the package is installed (see `Input/README.md`) |
 | `Input/InputSystemUIModule.cs` | Adds the `InputSystemUIInputModule` to the EventSystem JSRunner creates, so `OneJS.Runtime` never references the Input System |
 | `Styling/UssCompiler.cs` | Runtime USS compilation from strings, with diagnostics (see `Styling/README.md`) |
+| `Styling/PrecompiledStyles.cs` | The sheets a player build compiled ahead of time, found by their text |
 | `Styling/ExCSS/` | The CSS parser `UssCompiler` reads, ExCSS v4.3.2 as `OneJS.ExCSS.dll` and its `.pdb`, built from `Auxiliary~/ExCSS` |
 | `Styling/StyleSheetBuilderWrapper.cs` | Reflection wrapper for Unity's internal StyleSheetBuilder |
 | `Controls/CodeField.cs` | TextField with syntax highlighting via per-glyph vertex coloring |
@@ -373,6 +374,7 @@ The inspector adapts to the project state:
 | Panel Settings | Embedded PanelSettings inspector for inline configuration |
 | **Build tab** | |
 | Include Source Map | Whether to include source maps in builds |
+| Precompile Styles | A player build compiles the app's style sheets ahead of time (default off; see `Styling/README.md`) |
 | Bundle/Source Map status | Shows current TextAsset assignment state |
 | Type Generation | Generate `.d.ts` files from C# assemblies |
 | Scaffolding | Default Files list with Restore, and Reset to Defaults |

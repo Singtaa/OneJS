@@ -179,13 +179,19 @@ namespace OneJS.CustomStyleSheets {
 
             _builder.BuildTo(asset);
 
-            // Compute content hash
+            asset.contentHash = HashOf(ussContent).GetHashCode();
+        }
+
+        /// <summary>What a sheet compiled ahead of time is found by: the hash of the text it was compiled from.</summary>
+        public static string KeyOf(string ussContent) => HashOf(ussContent).ToString();
+
+        static Hash128 HashOf(string ussContent) {
             var hash = new Hash128();
             var bytes = Encoding.UTF8.GetBytes(ussContent);
             if (bytes.Length > 0) {
                 HashUtilities.ComputeHash128(bytes, ref hash);
             }
-            asset.contentHash = hash.GetHashCode();
+            return hash;
         }
 
         int GetRuleLine(IStyleRule rule) {

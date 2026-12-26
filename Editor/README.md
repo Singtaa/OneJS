@@ -18,6 +18,7 @@ Editor scripts for OneJS Unity integration.
 | `JSPadEditor.cs` | Custom inspector for JSPad inline runner |
 | `JSRunnerBuildProcessor.cs` | Build hook for auto-copying JS bundles |
 | `PlayerBundle.cs` | The production `npm run build` a player ships, and the editor's development bundle put back after |
+| `PrecompiledStylesBuilder.cs` | Compiles the style sheets of every app with Precompile Styles on into `Assets/OneJS.Generated/Resources/OneJS/PrecompiledStyles.asset`, which is in the project only while a player builds |
 | `SLShaderGenerator.cs` | Turns `*.sl.json` manifests into generated shaders, records programs the editor draws into `Assets/OneJS.Recorded.sl.json` on the next editor update, generates from the manifest beside a bundle before every load (`JSRunner.EditorLoadingBundle`), records JSPad's manifest after its build, and holds `SLShaderBuildStep`, which ships every program compiled in a native player through `SLShaderRegistry` and fails a build whose recorded programs are under a hash scheme no app manifest produces (`CheckRecorded`); recording drops those programs |
 | `OneJSLinkXmlProcessor.cs` | Hands the linker `Plugins/link.xml` when OneJS is a package, since Unity reads a link.xml only under `Assets/`; without it IL2CPP strips the UI Toolkit internals OneJS reflects on |
 | `ModelShaderStripper.cs` | Leaves the built-in pipeline SubShader of `ModelLit` (the 3D models shader) out of builds where every quality level renders through a scriptable pipeline, the scatter variant without instancing, and the skin variant (`_OJ_SKIN`) with the scatter or vertex colours |
@@ -73,7 +74,7 @@ When fully initialized, the Panel Settings field sits above the status section, 
 - **Project**: tick mode, Don't Destroy On Load, live reload (Keep Component State, poll interval, Janitor), preloads, globals. Each of the two lists has one **+** under it at the right: a new entry is blank (growing a serialized array copies the last element, so `AddListEntry` clears it), scrolled into view, and its first field focused. A long key or value shrinks to an ellipsis with the whole text in its tooltip, so every row's **X** stays in view at any inspector width (`Shrinkable`)
 - **UI**: Stylesheets, and the assigned PanelSettings asset's own inspector
 - **Packs**: Pack list with per-row Extract (**E**), Delete extracted (**D**) and remove (**X**), plus Extract All and Delete All Extracted
-- **Build**: Build output (bundle, source map, Include Source Map, Exclude From Build), type generation, scaffolding (default files with Restore)
+- **Build**: Build output (bundle, source map, Include Source Map, Precompile Styles, Exclude From Build), type generation, scaffolding (default files with Restore)
 
 ### Status Section
 
@@ -207,6 +208,7 @@ Implements `IPreprocessBuildWithReport` and `IPostprocessBuildWithReport` to han
 
 1. `PrefabAppBaker.PrepareForBuild` bakes every prefab under `Assets/` that holds a JSRunner, before Addressables packs content; `OnPreprocessBuild` then walks the scenes this build is shipping
 2. For each JSRunner not marked Exclude From Build, rebuilds its own `app.js.txt` for the player (`PlayerBundle`): `npm run build` with `NODE_ENV=production`, so the player gets React's production build and a bundle made from the source as it is now. Once per app, and before anything is baked. The editor's development bundle and map are kept aside and put back in `OnPostprocessBuild` (and on the next editor tick, for a build that fails after them), unless a watcher rebuilt the file meanwhile. An app that does not build fails the player build with its output; one that cannot be rebuilt here (no build script, no `node_modules`, no npm) ships the bundle on disk as before, with a warning when that bundle carries React's development build
+   With Precompile Styles on, that build also names a file in `ONEJS_STYLES_MANIFEST`, and onejs-unity (0.11.4 and later) lists there each style sheet it puts in the bundle, text and all. After the last scene `PrecompiledStylesBuilder.Write` compiles them with the player's own `UssCompiler` and leaves out what loads a file with `url()`. The bundle keeps its texts, since a sheet is found by its text. An app built another way, a root cart included, lists nothing and compiles its styles as it starts
 3. For each JSRunner without a bundle assigned:
    - Loads it as a TextAsset and assigns to the JSRunner component
    - Loads source map TextAsset if `Include Source Map` is enabled

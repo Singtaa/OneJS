@@ -138,6 +138,10 @@ namespace OneJS {
         [Tooltip("Include source map in build for better error messages")]
         [SerializeField] bool _includeSourceMap = true;
 
+        [Tooltip("Prepares your styles when you build, so the app starts faster. The build may get a little bigger.\n\n" +
+            "Covers Tailwind, CSS modules and imported .uss files. Styles the app writes while it runs are compiled then, as always.")]
+        [SerializeField] bool _precompileStyles;
+
         [Tooltip("Leave this runner's app out of the build. Every JSRunner in a scene or " +
             "a prefab is built unless it opts out here.\n\n" +
             "Turn it on for a runner you keep in the project but never ship: a template prefab, " +
@@ -256,6 +260,8 @@ namespace OneJS {
         public DateTime LastModifiedTime => _lastModifiedTime;
         public DateTime LastReloadTime => _lastReloadTime;
         public bool IncludeSourceMap => _includeSourceMap;
+        /// <summary>Whether a player build compiles this app's style sheets ahead of time (PrecompiledStyles).</summary>
+        public bool PrecompileStyles => _precompileStyles;
 
         /// <summary>
         /// Whether a player build should leave this runner's app out. Default false,

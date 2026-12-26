@@ -57,6 +57,9 @@ namespace OneJS.Editor {
         /// <summary>Generous: esbuild takes a second or two, npm's own start up a few more.</summary>
         const int BuildTimeoutMs = 5 * 60 * 1000;
 
+        /// <summary>Tells the app's build where to list its style sheets. onejs-unity reads it by this name.</summary>
+        internal const string StylesManifestVariable = "ONEJS_STYLES_MANIFEST";
+
         /// <summary>Lines of the build's output a failure quotes.</summary>
         const int FailureOutputLines = 40;
 
@@ -87,8 +90,12 @@ namespace OneJS.Editor {
         /// installed, no npm on the machine) ships the bundle on disk, as every
         /// build before 3.9.5 did, so a build machine with a committed bundle and
         /// no Node keeps working.
+        ///
+        /// stylesManifest names a file the app's build adds a line to for each style
+        /// sheet it puts in the bundle (onejs-unity's sheets.mjs), for
+        /// PrecompiledStylesBuilder. An onejs-unity before 0.11.4 writes none.
         /// </summary>
-        internal static Result BuildForPlayer(string workingDir, string bundlePath, string appName) {
+        internal static Result BuildForPlayer(string workingDir, string bundlePath, string appName, string stylesManifest = null) {
             if (string.IsNullOrEmpty(workingDir) || !Directory.Exists(workingDir))
                 return Skip("it has no working directory", bundlePath);
 
@@ -110,10 +117,12 @@ namespace OneJS.Editor {
                 return new Result(Outcome.NpmUnavailable, e.Message, CarriesDevelopmentReact(ReadOrEmpty(bundlePath)));
             }
             startInfo.EnvironmentVariables["NODE_ENV"] = "production";
-            // wsl.exe passes on only the variables WSLENV names.
+            if (stylesManifest != null) startInfo.EnvironmentVariables[StylesManifestVariable] = stylesManifest;
+            // wsl.exe passes on only the variables WSLENV names; /p has it translate a path.
             if (startInfo.FileName == "wsl.exe") {
+                var passed = "NODE_ENV/u" + (stylesManifest != null ? ":" + StylesManifestVariable + "/up" : "");
                 var wslEnv = Environment.GetEnvironmentVariable("WSLENV");
-                startInfo.EnvironmentVariables["WSLENV"] = string.IsNullOrEmpty(wslEnv) ? "NODE_ENV/u" : wslEnv + ":NODE_ENV/u";
+                startInfo.EnvironmentVariables["WSLENV"] = string.IsNullOrEmpty(wslEnv) ? passed : wslEnv + ":" + passed;
             }
 
             var output = new StringBuilder();
