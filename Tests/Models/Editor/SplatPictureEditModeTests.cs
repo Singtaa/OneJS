@@ -210,11 +210,12 @@ namespace OneJS.Tests.Models {
 
         [Test]
         public void WhereItSaysNothing_TheVerticesPaint() {
-            int model = Square(new[] { _red, _blue }, new[] { 1f, 0 });
-            Show(model, Paint(9, (column, _) => column >= 5 ? (0, 255, 0, 0) : (0, 0, 0, 0)));
+            // The vertices' is the second layer: no weights at all would draw the first.
+            int model = Square(new[] { _red, _blue }, new[] { 0f, 1 });
+            Show(model, Paint(9, (column, _) => column >= 5 ? (255, 0, 0, 0) : (0, 0, 0, 0)));
             var drawn = Draw(model);
-            IsRed(At(drawn, 0.2f, 0.5f), "the empty left");
-            IsBlue(At(drawn, 0.8f, 0.5f), "the painted right");
+            IsBlue(At(drawn, 0.2f, 0.5f), "the empty left");
+            IsRed(At(drawn, 0.8f, 0.5f), "the painted right");
         }
 
         [Test]
