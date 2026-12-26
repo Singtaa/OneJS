@@ -51,6 +51,9 @@ namespace OneJS.Tests {
 
         [UnityTest]
         public IEnumerator ATextTheBuildCompiledUsesItsSheet_AndStylesThePanel() {
+            // The way an app asks for it, through the global JsHost sets up.
+            var handle = QuickJSNative.RegisterObject(_bridge);
+            _bridge.Eval($"globalThis.__bridge = __csHelpers.wrapObject('QuickJSUIBridge', {handle})");
             Assert.IsTrue(_bridge.Eval("compileStyleSheet(" + Quote(Red) + ", 'app.uss')") == "true");
             Assert.IsTrue(OnRoot(_red));
             yield return null;

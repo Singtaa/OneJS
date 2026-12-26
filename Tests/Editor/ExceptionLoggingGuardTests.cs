@@ -47,6 +47,7 @@ namespace OneJS.Tests.Editor {
             ("Editor/NodeWatcherManager.cs", "Error stopping watcher"),
             ("Editor/OneJSProcessUtils.cs", "taskkill"),
             ("Editor/PlayerBundle.cs", "Could not put the editor's bundle back"),
+            ("Editor/PrecompiledStylesBuilder.cs", "A style sheet did not compile"),
             ("Editor/Recording/PanelRecorder.cs", "Could not remove partial recording"),
             ("Editor/SLShaderGenerator.cs", "so its programs are left out"),
             ("Editor/SLShaderGenerator.cs", "could not read the program manifest"),

@@ -88,6 +88,8 @@ namespace OneJS.Editor {
             try {
                 compiler.Compile(sheet, text);
             } catch (Exception e) {
+                // Expected failure: the app's own text. The player compiles it again as it
+                // starts, and reports it there with its stack.
                 Debug.LogWarning($"[OneJS styles] A style sheet did not compile: {e.GetBaseException().Message}");
                 UnityEngine.Object.DestroyImmediate(sheet);
                 return null;
