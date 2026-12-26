@@ -13,9 +13,9 @@
   "dependencies": {
     "react": "^19.0.0",
     "onejs-react": "^0.4.6",
-    "onejs-ui": "^0.0.7",
-    "onejs-unity": "^0.11.3",
-    "ojplay": "^0.17.3"
+    "onejs-ui": "^0.0.8",
+    "onejs-unity": "^0.11.4",
+    "ojplay": "^0.21.1"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

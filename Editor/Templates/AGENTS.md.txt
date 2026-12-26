@@ -5,7 +5,7 @@ This folder is a OneJS v3 app: React 19 + TypeScript, bundled by esbuild into `.
 ## Commands (run in this folder)
 
 - `npm install`: once, and after dependency changes
-- `npm run build`: bundle to `../app.js.txt` (a player build runs it with `NODE_ENV=production`, for React's production build)
+- `npm run build`: bundle to `../app.js.txt` (a player build runs it with `NODE_ENV=production`, for React's production build, minified)
 - `npm run watch`: rebuild on save; Unity hot-reloads whenever the bundle changes (edit-mode preview and Play mode)
 - `npm run typecheck`: `tsc --noEmit`
 
@@ -34,6 +34,7 @@ Styling, all bundle-embedded (works in player builds):
 - Plain USS: `import uss from "./styles/main.uss"` + `compileStyleSheet(uss, "main.uss")` once at startup
 - CSS Modules: `import styles from "./x.module.uss"` → `className={styles.foo}`
 - Tailwind: `import "onejs:tailwind"` once, then utility classes (responsive prefixes need `<ScreenProvider>`). Preflight is on in `esbuild.config.mjs`, so Button and TextField start bare and utilities style them from nothing
+- Themes: OneJS owners can add a finished look (Sketch, Royal, Kawaii, Pixel, Orbit, Jelly or Volt). Asked for one, follow https://onejs.com/themes/agents
 - Limits: no CSS grid, no `gap`, no `z-index` (paint order = sibling order), no box shadows. `filter` (Unity 6.3+) and `backdrop-filter` (6.6+) take USS filter functions such as `blur(4px)`, in USS and inline styles
 
 C# interop:
