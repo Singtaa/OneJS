@@ -22,6 +22,9 @@ namespace OneJS.Editor {
         /// <summary>Beside the shader registry. In the project only while a player builds.</summary>
         internal const string AssetPath = "Assets/OneJS.Generated/Resources/" + PrecompiledStyles.ResourcePath + ".asset";
 
+        /// <summary>The topmost folder Write had to make for the asset, for Remove to take back.</summary>
+        const string MadeFolderKey = "OneJS.PrecompiledStyles.MadeFolder";
+
         [Serializable]
         class Line {
             public string uss;
@@ -34,14 +37,21 @@ namespace OneJS.Editor {
 
         static string FullPath => Path.Combine(Path.GetDirectoryName(Application.dataPath), AssetPath);
 
-        /// <summary>Takes the asset out of the project, where it is of use only while a player builds.</summary>
+        static string FolderOf(string path) => Path.GetDirectoryName(path).Replace('\\', '/');
+
+        /// <summary>
+        /// Takes the asset out of the project, where it is of use only while a player builds,
+        /// and the folders Write made for it. An empty folder the project already had stays.
+        /// </summary>
         internal static void Remove() {
             if (!File.Exists(FullPath)) return;
             AssetDatabase.DeleteAsset(AssetPath);
-            // And the folders it was alone in, up to Assets.
-            for (var dir = Path.GetDirectoryName(AssetPath).Replace('\\', '/');
-                 dir != "Assets" && !Directory.EnumerateFileSystemEntries(dir).Any();
-                 dir = Path.GetDirectoryName(dir).Replace('\\', '/')) {
+            var made = SessionState.GetString(MadeFolderKey, "");
+            SessionState.EraseString(MadeFolderKey);
+            if (made == "") return;
+            for (var dir = FolderOf(AssetPath);
+                 dir.Length >= made.Length && !Directory.EnumerateFileSystemEntries(dir).Any();
+                 dir = FolderOf(dir)) {
                 AssetDatabase.DeleteAsset(dir);
             }
         }
@@ -64,6 +74,9 @@ namespace OneJS.Editor {
             if (left > 0) Debug.Log($"[OneJS styles] {left} style sheet(s) are compiled when the app starts: they load a file with url(), or do not compile here.");
             if (made.Count == 0) return 0;
 
+            var top = "";
+            for (var dir = FolderOf(AssetPath); !Directory.Exists(dir); dir = FolderOf(dir)) top = dir;
+            SessionState.SetString(MadeFolderKey, top);
             Directory.CreateDirectory(Path.GetDirectoryName(FullPath));
             var asset = ScriptableObject.CreateInstance<PrecompiledStyles>();
             AssetDatabase.CreateAsset(asset, AssetPath);

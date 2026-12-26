@@ -18,20 +18,28 @@ namespace OneJS.Tests.Editor {
         const string Card = ".card { width: 40px; color: rgb(255, 0, 0); }\n.card:hover > .title { font-size: 20px; }";
         const string Token = ":root { --gap: 4px; }\n.row { padding: var(--gap); }";
 
-        bool _hadGenerated;
+        const string Generated = "Assets/OneJS.Generated";
+
+        string[] _before;
 
         [SetUp]
         public void SetUp() {
             PrecompiledStylesBuilder.Remove();
-            _hadGenerated = AssetDatabase.IsValidFolder("Assets/OneJS.Generated");
+            _before = Tree();
         }
 
         [TearDown]
         public void TearDown() {
             PrecompiledStylesBuilder.Remove();
-            Assert.AreEqual(_hadGenerated, AssetDatabase.IsValidFolder("Assets/OneJS.Generated"),
-                "a build has to leave the project as it found it");
+            CollectionAssert.AreEqual(_before, Tree(), "a build has to leave the project as it found it");
         }
+
+        /// <summary>Every file and folder of OneJS.Generated, the .meta files and its own included.</summary>
+        static string[] Tree() => Directory.GetFileSystemEntries("Assets", "OneJS.Generated*")
+            .Concat(Directory.Exists(Generated)
+                ? Directory.GetFileSystemEntries(Generated, "*", SearchOption.AllDirectories)
+                : new string[0])
+            .Select(p => p.Replace('\\', '/')).OrderBy(p => p, System.StringComparer.Ordinal).ToArray();
 
         static PrecompiledStyles Written() {
             // Read back from disk, since that is what a build packs.
@@ -69,6 +77,23 @@ namespace OneJS.Tests.Editor {
             Assert.IsTrue(File.Exists(PrecompiledStylesBuilder.AssetPath));
             Assert.AreEqual(0, PrecompiledStylesBuilder.Write(new string[0]));
             Assert.IsFalse(File.Exists(PrecompiledStylesBuilder.AssetPath));
+        }
+
+        // A project can keep the folder's .meta in git and not the folder: Unity then
+        // makes the folder, empty, on every fresh checkout.
+        [Test]
+        public void AnEmptyFolderTheProjectHadStays() {
+            const string resources = Generated + "/Resources";
+            var made = new[] { Generated, resources }.Where(d => !AssetDatabase.IsValidFolder(d)).ToArray();
+            foreach (var dir in made) AssetDatabase.CreateFolder(Path.GetDirectoryName(dir).Replace('\\', '/'), Path.GetFileName(dir));
+            try {
+                var before = Tree();
+                PrecompiledStylesBuilder.Write(new[] { Card });
+                PrecompiledStylesBuilder.Remove();
+                CollectionAssert.AreEqual(before, Tree());
+            } finally {
+                if (made.Length > 0) AssetDatabase.DeleteAsset(made[0]);
+            }
         }
 
         [Test]
