@@ -203,9 +203,11 @@ jobs:
           cat "$PROJECT_PATH/Packages/manifest.json"
           echo "m_EditorVersion: $UNITY_VERSION" > "$PROJECT_PATH/ProjectSettings/ProjectVersion.txt"
           # OneJS's test assemblies compile only with this define (Tests/README.md).
-          # Unity fills in every setting the file leaves out.
+          # Unity fills in every setting the file leaves out, except that it then reads the
+          # input handler two ways at once: 1 is what a new project has, the Input System.
           printf '%s\n' '%YAML 1.1' '%TAG !u! tag:unity3d.com,2011:' '--- !u!129 &1' 'PlayerSettings:' \
             '  serializedVersion: 29' '  scriptingDefineSymbols:' '    Standalone: ONEJS_TESTS' \
+            '  activeInputHandler: 1' \
             > "$PROJECT_PATH/ProjectSettings/ProjectSettings.asset"
           rsync -a --exclude=.git --exclude=.github --exclude="$PROJECT_PATH" ./ "$PROJECT_PATH/Assets/OneJS"
 
