@@ -17,6 +17,8 @@ Tests/
 
 ## Running Tests
 
+Every test assembly needs the scripting define `ONEJS_TESTS`, so a project that uses OneJS neither compiles these tests nor lists them. The container and CI set it. To run them in another project, add it under Project Settings > Player > Scripting Define Symbols, with the Test Framework package installed.
+
 1. Open Unity Test Runner: `Window > General > Test Runner`
 2. Select `PlayMode` or `EditMode` tab
 3. Click `Run All` or select specific tests
@@ -55,6 +57,7 @@ PlayMode (`Tests/*.cs`):
 | `ThemeStatePlaymodeTests.cs` | The default theme's own values win in each control state (hover, pressed, focus, checked, disabled) on every Unity version, over the more specific rules of Unity's default theme it imports; a vertical slider's track and thumb |
 | `FontFromBytesTests.cs` | A font from a file's bytes (`Fonts.FromBytes`): glyphs drawn, one cached file per font, null for bytes that are not one; `fontFamily` and `unityFontDefinition` taking it, a name refused; `Release` the frame a font drew new glyphs leaving the next text updates clean |
 | `JsonTextTests.cs` | Text escaped for JSON: quotes, control characters, a whole emoji as it is and half of one written out |
+| `PrecompiledStylesPlaymodeTests.cs` | A sheet the build compiled is used for its exact text and never destroyed; any other text compiles; one text under two names is two sheets |
 | `FilterStylePlaymodeTests.cs` | `filter` and `backdrop-filter` from a compiled sheet and an inline style, the inline parser held to Unity's sheet reader; `none`, and a removed inline filter falling back to the sheet's |
 | `TreeViewBridgeTests.cs` | `TreeViewBridge` parallel-array contract (mirrors onejs-react's `treeview.test.tsx`) |
 | `ShaderFXTests.cs` | ShaderFX render-target lifecycle against real layout, uniform marshalling, ramp/texture caching |
@@ -93,6 +96,7 @@ EditMode (`Tests/Editor/`):
 | `CsPathMissTests.cs` | A missing static member of a known type reads undefined, once per path; nested generics, a namespace under a same-named type (`CsPathMissFixtures.cs`), nested types and enums still resolve. Its explicit benchmark times hits, misses and the index build |
 | `StyleBridgeTests.cs` | One warning per unknown style key or unreadable filter; a null value clears the inline value |
 | `UssFilterTests.cs` | Without Unity's filter function table (a stripped build missing `link.xml`), inline filter names still resolve exactly as that table resolves them, with one warning |
+| `PrecompiledStylesBuilderTests.cs` | What a build writes for its apps' sheets: found by text, equal to compiling them, `url()` left out, nothing left in the project |
 | `LinkXmlTests.cs` | Every Unity type `Runtime/Styling` looks up by name is kept by `Plugins/link.xml`, so a stripped player still has it |
 | `UssCompilerDiagnosticsTests.cs` | Diagnostics for typo'd USS properties, and the reflected property table |
 | `JsLogSeverityTests.cs` | Splitting and routing of the console level the bootstrap encodes |

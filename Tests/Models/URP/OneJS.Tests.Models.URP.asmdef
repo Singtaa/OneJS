@@ -18,6 +18,7 @@
     "autoReferenced": false,
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS",
+        "ONEJS_TESTS",
         "ONEJS_GLTFAST",
         "ONEJS_URP"
     ],

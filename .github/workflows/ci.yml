@@ -202,6 +202,11 @@ jobs:
                })}' package.json > "$PROJECT_PATH/Packages/manifest.json"
           cat "$PROJECT_PATH/Packages/manifest.json"
           echo "m_EditorVersion: $UNITY_VERSION" > "$PROJECT_PATH/ProjectSettings/ProjectVersion.txt"
+          # OneJS's test assemblies compile only with this define (Tests/README.md).
+          # Unity fills in every setting the file leaves out.
+          printf '%s\n' '%YAML 1.1' '%TAG !u! tag:unity3d.com,2011:' '--- !u!129 &1' 'PlayerSettings:' \
+            '  serializedVersion: 29' '  scriptingDefineSymbols:' '    Standalone: ONEJS_TESTS' \
+            > "$PROJECT_PATH/ProjectSettings/ProjectSettings.asset"
           rsync -a --exclude=.git --exclude=.github --exclude="$PROJECT_PATH" ./ "$PROJECT_PATH/Assets/OneJS"
 
       - uses: actions/cache@v4
@@ -226,6 +231,14 @@ jobs:
           projectPath: ${{ env.PROJECT_PATH }}
           testMode: all
           githubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      # A define that went missing leaves both suites out, and a run of nothing is green.
+      - name: Both suites ran
+        run: |
+          for assembly in OneJS.Tests.dll OneJS.Tests.Editor.dll; do
+            grep -rqE "type=\"Assembly\"[^>]*name=\"$assembly\"" --include='*.xml' "${{ steps.tests.outputs.artifactsPath }}" \
+              || { echo "::error::no results from $assembly"; exit 1; }
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
