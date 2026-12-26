@@ -11,7 +11,7 @@ namespace OneJS.Tests.Editor {
     /// <summary>
     /// What a player build writes for its apps' style sheets. That the player finds
     /// and applies them is PrecompiledStylesPlaymodeTests; that a real build passes
-    /// the texts on is the container's styles-player tool.
+    /// the texts on is the container's Tools/precompiled-styles.
     /// </summary>
     [TestFixture]
     public class PrecompiledStylesBuilderTests {
