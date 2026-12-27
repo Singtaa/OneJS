@@ -425,6 +425,10 @@ Fix: install Node 18 or newer. OneJS also probes common `nvm` install locations.
 Cause: the Console's `[JSRunner] Reloaded` line names each component that started fresh and why: its hooks changed (added, removed or reordered), its state holds a function or a C# object, or it moved in the tree. State outside React components (module-level variables, stores) always starts fresh, and so does every component when the JSRunner's **Keep Component State** is off or the app's onejs-react predates it.
 Fix: keep the hooks' order, hold plain data in state (an id rather than the C# object), or keep state that must survive anything in C# and read it back.
 
+**After a hot reload, a lookup of a kept object finds nothing (`indexOf` gives -1).**
+Cause: kept state comes back as a copy, so it is not the same object as the one in the module's list.
+Fix: compare by id (`LIST.findIndex((x) => x.id === picked.id)`), or keep only the id in state.
+
 **JavaScript input throws `Type not found: OneJS.Input.InputBridge`.**
 Cause: `onejs-unity/input` reads through `InputBridge`, which exists only when the Input System package is installed and Player Settings select it. OneJS does not install the package itself.
 Fix: add `"com.unity.inputsystem": "1.19.0"` to `Packages/manifest.json`, and set **Active Input Handling** to Input System Package or Both. A host that supplies input some other way can call `setInputBackend` instead.
