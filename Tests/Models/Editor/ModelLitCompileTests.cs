@@ -1,4 +1,6 @@
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.Rendering;
@@ -47,6 +49,35 @@ namespace OneJS.Tests.Models {
                 }
             }
             Assert.Greater(compiled, 0, "no pass was compiled: the subshaders' package requirements left nothing");
+        }
+
+        // WebGL 2 promises a fragment program 16 textures, and Chrome on many machines gives no more: past
+        // them the program does not link, which a compile here cannot say and a browser says as a model
+        // that never draws. Counted with everything a pipeline can turn on at once.
+        [TestCase("OneJS/ModelLit")]
+        [TestCase("OneJS/GroundLit")]
+        public void TheLitPassReadsNoMoreTexturesThanWebGL2Has(string name) {
+            var data = ShaderUtil.GetShaderData(Resources.Load<Shader>(name));
+            var counted = 0;
+            for (var s = 0; s < data.SubshaderCount; s++) {
+                var pass = Enumerable.Range(0, data.GetSubshader(s).PassCount).Select(data.GetSubshader(s).GetPass).FirstOrDefault(p => p.Name == "ForwardLit");
+                if (pass == null) continue;
+                foreach (var loop in new[] { "_CLUSTER_LIGHT_LOOP", "" }) {
+                    var keywords = new[] { "_MAIN_LIGHT_SHADOWS_CASCADE", "_ADDITIONAL_LIGHTS", "_ADDITIONAL_LIGHT_SHADOWS", "_SHADOWS_SOFT", "_SCREEN_SPACE_OCCLUSION", "INSTANCING_ON", loop }.Where(k => k != "").ToArray();
+                    var info = pass.CompileVariant(ShaderType.Fragment, keywords, ShaderCompilerPlatform.GLES3x, BuildTarget.WebGL, true);
+                    Assert.IsTrue(info.Success);
+                    // For an external tool: the GLSL as text, where a build's is packed. Its TextureBindings are left empty.
+                    var glsl = Encoding.UTF8.GetString(info.ShaderData);
+                    Assert.That(glsl, Does.Contain("void main"), "compiled to GLSL text");
+                    var names = Regex.Matches(glsl, @"uniform\s+(?:\w+\s+)?\w*sampler\w+\s+(\w+)").Select(m => m.Groups[1].Value).Distinct()
+                        // A shadow map is declared twice and read through one of the two: what is never read takes no unit.
+                        .Where(n => Regex.Matches(glsl, $@"\b{n}\b").Count > 1).OrderBy(n => n).ToArray();
+                    TestContext.WriteLine($"{name} {loop}: {names.Length}: {string.Join(" ", names)}");
+                    Assert.That(names.Length, Is.InRange(4, 16), string.Join(" ", names));
+                    counted++;
+                }
+            }
+            Assert.Greater(counted, 0, "no lit pass was counted");
         }
     }
 }

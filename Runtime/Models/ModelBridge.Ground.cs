@@ -8,7 +8,8 @@ namespace OneJS.Models {
     /// <summary>
     /// Pictures on a mesh model: ground that tiles one texture under its vertex colours
     /// (onejs-play's `scene.mesh({ texture, tiling })`), or paints up to four by weights a vertex
-    /// (`scene.mesh({ splat })`), which draws on GroundLit.
+    /// (`scene.mesh({ splat })`), which draws on GroundLit. A splat's paint can come from a picture
+    /// instead (ModelBridge.SplatPicture.cs).
     ///
     /// A cart's picture is loaded for the UI, clamped, and on the web without mips, which a texture
     /// repeated across 64 m of ground needs or it shimmers to noise in the distance. So the bridge
@@ -121,6 +122,8 @@ namespace OneJS.Models {
                 material.SetTextureScale(BaseMapId, new Vector2(tileU, tileV));
                 material.SetTextureOffset(BaseMapId, Vector2.zero);
                 material.SetFloat(HeightBlendId, heightBlend);
+                // Its picture lies on the uvs whatever their tiling (ModelBridge.SplatPicture.cs).
+                if (b.splatPicture != 0) ShowSplatPicture(b);
             } else {
                 // HDRP, where neither shader has a SubShader: glTFast's default material draws the first layer.
                 material.mainTexture = layers[0];

@@ -27,6 +27,9 @@ TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
     TEXTURE2D(_SplatLayer1); SAMPLER(sampler_SplatLayer1);
     TEXTURE2D(_SplatLayer2); SAMPLER(sampler_SplatLayer2);
     TEXTURE2D(_SplatLayer3); SAMPLER(sampler_SplatLayer3);
+    // A splat's paint from a picture (ModelBridge.SplatPicture.cs), both read with one sampler.
+    TEXTURE2D(_SplatWeights); SAMPLER(sampler_SplatWeights);
+    TEXTURE2D(_SplatColors);
 #else
     TEXTURE2D(_MetallicRoughnessMap); SAMPLER(sampler_MetallicRoughnessMap);
     TEXTURE2D(_NormalMap); SAMPLER(sampler_NormalMap);
@@ -82,6 +85,16 @@ CBUFFER_START(UnityPerMaterial)
     // colour, so an alpha says how much it covers, from laid over (1) to added (0). After the depth
     // fade's, so neither shader's earlier layout moves.
     half _Premultiplied;
+    #ifdef MODEL_SPLAT
+        // The picture its paint is read from, all 0 for none, which reads neither texture: how much of
+        // it shows in x, 1 in y where it has colours. Its fade to the vertices' paint: 1 over the metres
+        // it takes in x, where it ends over them in y. What puts the uvs, tiled as the layers are, on
+        // its outer dots' middles: a scale for each (zw) and one offset (_SplatPicture.z). Each layer's
+        // channel in its weights, -1 for none.
+        float4 _SplatPicture;
+        float4 _SplatPictureFade;
+        float4 _SplatChannels;
+    #endif
     #ifndef MODEL_SPLAT
         // A mesh model's normal map (ModelSurface.hlsl): its repeats a uv, and in _NormalFlow its
         // flow in uvs a second (xy) and 1 in z where its frame is worked out per pixel, since a mesh

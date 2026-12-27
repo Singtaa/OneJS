@@ -11,6 +11,35 @@ half4 SplatWeights(half4 weights) {
     return sum > 1e-4 ? weights / sum : half4(1, 0, 0, 0);
 }
 
+// How much of a splat's picture shows at `positionWS`: all of it up to where its fade starts, none
+// past where it ends (`fade`: 1 over the metres between, and the end over them), times how much of it
+// has faded in.
+half SplatPictureKeep(float3 positionWS, float3 cameraWS, float4 fade, float shown) {
+    return saturate(fade.y - distance(positionWS, cameraWS) * fade.x) * shown;
+}
+
+// The weights with a picture's put over the vertices'. `dots` is what was read of the picture, and
+// `channels` each layer's place in it, -1 for a layer it does not paint: that one keeps its vertices'
+// share, and the picture's own divide the rest. Where the picture's total falls to nothing it says
+// nothing, and the vertices' paint shows, blended in over its last sixteenth rather than cut along a
+// line of dots. `share` is how much of the pixel is the picture's to colour. The channels are picked by
+// arithmetic, since a compare may reach WebGL 2 as a mask in a float (see SplatPlanes).
+half4 SplatPictured(half4 weights, half4 dots, float4 channels, half keep, out half share) {
+    const float4 places = float4(0, 1, 2, 3);
+    half4 given = SplatWeights(weights);
+    half4 has = saturate(channels + 1);
+    half4 painted = half4(
+        dot(dots, (half4)saturate(1 - abs(channels.x - places))),
+        dot(dots, (half4)saturate(1 - abs(channels.y - places))),
+        dot(dots, (half4)saturate(1 - abs(channels.z - places))),
+        dot(dots, (half4)saturate(1 - abs(channels.w - places))));
+    half sum = dot(painted, 1);
+    half part = dot(given, has);
+    keep *= saturate(sum * 16);
+    share = part * keep;
+    return lerp(given, painted * (part / max(sum, 1e-3)) + given * (1 - has), keep);
+}
+
 // How much of a triplanar layer each projection gives at a surface facing `normalWS`: from the
 // side (x), from above (y) and from the front (z). Sharpened by the eighth power, so a face
 // takes its nearest plane and blends only within about 10 degrees of 45: a face at 65 degrees

@@ -144,6 +144,12 @@ namespace OneJS.Models {
             public bool splat;
             public int layerCount;
             public RenderTexture[] layers;
+            // The picture its paint is read from (ModelBridge.SplatPicture.cs), 0 for none: each layer's
+            // channel in it, how it fades with distance, and how much of it shows while it fades in.
+            public int splatPicture;
+            public Vector4 splatChannels;
+            public Vector2 splatPictureFade;
+            public float splatPictureShown, splatPictureRate;
             public ColorWeights[] colorWeights = Array.Empty<ColorWeights>();
         }
 
@@ -414,6 +420,7 @@ namespace OneJS.Models {
                 m.built.texture = null;
                 if (m.built.layers != null) foreach (var layer in m.built.layers) ReleaseGroundCopy(layer);
                 m.built.layers = null;
+                Arrived(m.built);
                 if (m.built.mesh != null) Kill(m.built.mesh);
                 if (m.built.material != null) Kill(m.built.material);
             }
@@ -1312,6 +1319,7 @@ namespace OneJS.Models {
             StopWaterline();
             foreach (var m in _models.Values) Free(m);
             _models.Clear();
+            StopSplatPictures();
 #if ONEJS_ASSETBUNDLE
             ReleasePackTextures();
 #endif

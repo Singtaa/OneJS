@@ -1,6 +1,7 @@
 // ModelLit for ground painted from up to four tiling layers (onejs-play's `scene.mesh({ splat })`,
 // ModelBridge.Ground.cs): each layer a colour texture with its height in alpha, mixed by four
-// weights a vertex in TEXCOORD2, times the vertex colours. Lit, shadowed, baked, fogged and
+// weights a vertex in TEXCOORD2, or by a picture's (`scene.splatPicture`, ModelBridge.SplatPicture.cs),
+// times the vertex colours or the picture's. Lit, shadowed, baked, fogged and
 // dissolved by ModelLit's own pass code, which it includes with MODEL_SPLAT defined.
 //
 // A shader of its own rather than a keyword on ModelLit: a mesh model's material is made at run
@@ -20,6 +21,12 @@ Shader "OneJS/GroundLit" {
         _HeightBlend ("Height Blend", Range(0, 1)) = 0
         _SplatTriplanar ("Triplanar (repeats a metre, 0 reads the uvs)", Vector) = (0, 0, 0, 0)
         _SplatFar ("Far (1 over the fade distance, variation)", Vector) = (0, 0, 0, 0)
+        // Its paint from a picture, all 0 for none: see ModelLitURP.hlsl.
+        [NoScaleOffset] _SplatWeights ("Picture Weights", 2D) = "black" {}
+        [NoScaleOffset] _SplatColors ("Picture Colors", 2D) = "white" {}
+        _SplatPicture ("Picture (shown, colors, offset)", Vector) = (0, 0, 0, 0)
+        _SplatPictureFade ("Picture Fade (1 over its metres, end over its metres, uv scale)", Vector) = (0, 1, 0, 0)
+        _SplatChannels ("Picture Channels", Vector) = (0, 1, 2, 3)
         _Metallic ("Metallic", Range(0, 1)) = 0
         _Roughness ("Roughness", Range(0, 1)) = 1
         _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5

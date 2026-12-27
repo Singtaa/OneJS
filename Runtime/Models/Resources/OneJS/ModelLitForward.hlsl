@@ -1,6 +1,6 @@
 // ModelLit's and GroundLit's lit pass in URP, after ModelLitURP.hlsl. The shader file declares the
 // pass's pragmas; this is its code. Under MODEL_SPLAT (GroundLit) the base colour is the splat's
-// layers mixed by the vertex's weights (TEXCOORD2), the vertex colours are always read, and the
+// layers mixed by the vertex's weights (TEXCOORD2) or a picture's, the vertex colours are always read, and the
 // glTF maps a ground has none of are not sampled: it is a rough non-metal, lit by its vertex normal.
 #ifndef ONEJS_MODEL_LIT_FORWARD_INCLUDED
 #define ONEJS_MODEL_LIT_FORWARD_INCLUDED
@@ -212,16 +212,27 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
     #ifdef MODEL_SPLAT
         float3 planes = SplatPlanes(i.normalWS);
         float farScale = SplatFarScale(i.positionWS, _WorldSpaceCameraPos, _SplatFar.x);
+        half4 weights = i.weights;
+        half4 ground = i.color;
+        // A material value, so every pixel of a draw takes the same way, and a splat without a picture
+        // reads neither texture and draws its vertices' paint as it always has.
+        if (_SplatPicture.x > 0) {
+            float2 at = i.uv * _SplatPictureFade.zw + _SplatPicture.z;
+            half share;
+            weights = SplatPictured(weights, SAMPLE_TEXTURE2D_LOD(_SplatWeights, sampler_SplatWeights, at, 0), _SplatChannels,
+                SplatPictureKeep(i.positionWS, _WorldSpaceCameraPos, _SplatPictureFade, _SplatPicture.x), share);
+            if (_SplatPicture.y > 0) ground.rgb = lerp(ground.rgb, SAMPLE_TEXTURE2D_LOD(_SplatColors, sampler_SplatWeights, at, 0).rgb, share);
+        }
         half3 mixed = SplatMix(
             SplatLayer(TEXTURE2D_ARGS(_SplatLayer0, sampler_SplatLayer0), i.uv, _SplatTriplanar.x, i.positionWS, planes, farScale),
             SplatLayer(TEXTURE2D_ARGS(_SplatLayer1, sampler_SplatLayer1), i.uv, _SplatTriplanar.y, i.positionWS, planes, farScale),
             SplatLayer(TEXTURE2D_ARGS(_SplatLayer2, sampler_SplatLayer2), i.uv, _SplatTriplanar.z, i.positionWS, planes, farScale),
             SplatLayer(TEXTURE2D_ARGS(_SplatLayer3, sampler_SplatLayer3), i.uv, _SplatTriplanar.w, i.positionWS, planes, farScale),
-            i.weights, _HeightBlend);
+            weights, _HeightBlend);
         // A material value, so every pixel of a draw takes the same branch, and a ground without
         // variation pays nothing for the noise.
         if (_SplatFar.y > 0) mixed *= SplatVariation(i.positionWS, _SplatFar.y);
-        half4 base = half4(mixed, 1) * _BaseColor;
+        half4 base = half4(mixed, 1) * _BaseColor * ground;
     #else
         half4 picture = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
         // A flipbook cross-fades into its next frame. A material value, so every pixel of a draw
@@ -229,7 +240,7 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
         if (_Flipbook.x > 0.5) picture = lerp(picture, SAMPLE_TEXTURE2D(_FrameNext, sampler_BaseMap, i.uv), (half)_Flipbook.y);
         half4 base = picture * _BaseColor;
     #endif
-    #ifdef _VERTEX_COLOR
+    #if defined(_VERTEX_COLOR) && !defined(MODEL_SPLAT)
         base *= i.color;
     #endif
     base.rgb = Painted(Tinted(base.rgb), i.uv);

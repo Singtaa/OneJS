@@ -25,9 +25,13 @@ sampler2D _BaseMap;
     sampler2D _SplatLayer1;
     sampler2D _SplatLayer2;
     sampler2D _SplatLayer3;
+    // A splat's paint from a picture, as in ModelLitURP.hlsl, both read with one sampler.
+    UNITY_DECLARE_TEX2D(_SplatWeights);
+    UNITY_DECLARE_TEX2D_NOSAMPLER(_SplatColors);
     half _HeightBlend;
     float4 _SplatTriplanar;
     float4 _SplatFar;
+    float4 _SplatPicture, _SplatPictureFade, _SplatChannels;
 #else
     sampler2D _MetallicRoughnessMap;
     sampler2D _NormalMap;
@@ -148,19 +152,28 @@ void Surf(Input i, inout SurfaceOutputStandard o) {
     #ifdef MODEL_SPLAT
         float3 planes = SplatPlanes(i.worldNormal);
         float farScale = SplatFarScale(i.worldPos, _WorldSpaceCameraPos, _SplatFar.x);
+        half4 weights = i.weights;
+        half4 ground = i.color;
+        if (_SplatPicture.x > 0) {
+            float2 at = uv * _SplatPictureFade.zw + _SplatPicture.z;
+            half share;
+            weights = SplatPictured(weights, UNITY_SAMPLE_TEX2D_LOD(_SplatWeights, at, 0), _SplatChannels,
+                SplatPictureKeep(i.worldPos, _WorldSpaceCameraPos, _SplatPictureFade, _SplatPicture.x), share);
+            if (_SplatPicture.y > 0) ground.rgb = lerp(ground.rgb, UNITY_SAMPLE_TEX2D_SAMPLER_LOD(_SplatColors, _SplatWeights, at, 0).rgb, share);
+        }
         half3 mixed = SplatMix(
             SplatLayer(_SplatLayer0, uv, _SplatTriplanar.x, i.worldPos, planes, farScale),
             SplatLayer(_SplatLayer1, uv, _SplatTriplanar.y, i.worldPos, planes, farScale),
             SplatLayer(_SplatLayer2, uv, _SplatTriplanar.z, i.worldPos, planes, farScale),
             SplatLayer(_SplatLayer3, uv, _SplatTriplanar.w, i.worldPos, planes, farScale),
-            i.weights, _HeightBlend);
+            weights, _HeightBlend);
         if (_SplatFar.y > 0) mixed *= SplatVariation(i.worldPos, _SplatFar.y);
-        half4 base = half4(mixed, 1) * _BaseColor;
+        half4 base = half4(mixed, 1) * _BaseColor * ground;
     #else
         half4 picture = tex2D(_BaseMap, uv);
         half4 base = picture * _BaseColor;
     #endif
-    #ifdef _VERTEX_COLOR
+    #if defined(_VERTEX_COLOR) && !defined(MODEL_SPLAT)
         base *= i.color;
     #endif
     #ifndef MODEL_SPLAT
