@@ -276,6 +276,8 @@ namespace OneJS.Tests.Models {
             Assert.That(ModelBridge.SetMeshNearFade(card, 1, float.PositiveInfinity), Does.Contain("start < end"));
             Assert.That(ModelBridge.SetMeshNearFade(card, float.NaN, 1), Does.Contain("start < end"));
             Assert.That(ModelBridge.SetMeshNearFade(-1, 1, 2), Does.Contain("no mesh model"));
+            // A narrow view, so its corners too are within 0.8 metres of an eye half a metre away.
+            ModelBridge.SceneCamera.orthographicSize = 0.3f;
             int whole = Covered(card);
             ModelBridge.SceneCamera.transform.position = new Vector3(0, 0.5f, 0);
             Assert.That(whole, Is.GreaterThan(500));
