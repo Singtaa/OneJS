@@ -145,14 +145,20 @@ namespace OneJS.Models {
                 Shader.SetGlobalVector(SkyReflectId, Vector4.zero);
                 return;
             }
-            // GetColor gives back the sRGB value SetColor took, and SetGlobalColor makes it linear.
-            Shader.SetGlobalColor(SkyTopId, _sky.GetColor(TopId));
-            Shader.SetGlobalColor(SkyHorizonId, _sky.GetColor(HorizonId));
-            Shader.SetGlobalColor(SkyBottomId, _sky.GetColor(BottomId));
-            Shader.SetGlobalColor(SkySunColorId, _sky.GetColor(SunColorId));
+            ReflectColor(SkyTopId, TopId);
+            ReflectColor(SkyHorizonId, HorizonId);
+            ReflectColor(SkyBottomId, BottomId);
+            ReflectColor(SkySunColorId, SunColorId);
             Shader.SetGlobalVector(SkySunDirId, _sky.GetVector(SunDirId));
             Shader.SetGlobalVector(SkySunShapeId, _sky.GetVector(SunShapeId));
             Shader.SetGlobalVector(SkyReflectId, new Vector4(1, 0, 0, 0));
+        }
+
+        // GetColor gives back the sRGB value SetColor took. A global takes no colour space of its own, so
+        // it is made linear here, as the material's is in a linear project.
+        static void ReflectColor(int global, int id) {
+            var color = _sky.GetColor(id);
+            Shader.SetGlobalColor(global, QualitySettings.activeColorSpace == ColorSpace.Linear ? color.linear : color);
         }
 
         static Light Lit(Light light) => light != null && light.isActiveAndEnabled && light.type == LightType.Directional ? light : null;

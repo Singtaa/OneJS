@@ -1186,7 +1186,10 @@ namespace OneJS.Models {
             Save();
             var sky = new Color(skyR, skyG, skyB, 1);
             var ground = new Color(groundR, groundG, groundB, 1);
-            RenderSettings.ambientMode = AmbientMode.Trilight;
+            // Custom, so the probe below is what lights the scene: in Trilight Unity makes its own from
+            // the three colours, which lit a floor with under half the sky it was asked for. The colours
+            // stay set for a shader that reads them.
+            RenderSettings.ambientMode = AmbientMode.Custom;
             RenderSettings.ambientSkyColor = sky * intensity;
             RenderSettings.ambientEquatorColor = Color.Lerp(sky, ground, 0.5f) * intensity;
             RenderSettings.ambientGroundColor = ground * intensity;

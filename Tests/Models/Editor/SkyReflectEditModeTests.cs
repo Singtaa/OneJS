@@ -99,6 +99,23 @@ namespace OneJS.Tests.Models {
             }
         }
 
+        // One colour all round, so every ray reflects the same and the frame's corner shows what it is.
+        [Test]
+        public void AMirrorBall_ReflectsTheSkyInTheColourTheSkyIsDrawnIn() {
+            ModelBridge.SetSky(true, 0.5f, 0.25f, 0.7f, 0.5f, 0.25f, 0.7f, 0.5f, 0.25f, 0.7f, 0, 0, 0);
+            ModelBridge.SetSkyReflect(true);
+            var read = Render(Ball());
+            try {
+                var sky = read.GetPixel(1, 1);
+                var ball = read.GetPixel(Size / 2, Size / 2);
+                Assert.That(sky.g, Is.GreaterThan(0.01f), $"no sky is drawn, so nothing here is measured: {sky}");
+                // The ball keeps 95% of what it reflects.
+                for (int c = 0; c < 3; c++) Assert.That(ball[c], Is.EqualTo(sky[c] * 0.95f).Within(8).Percent, $"the ball shows {ball}, the sky {sky}");
+            } finally {
+                Object.DestroyImmediate(read);
+            }
+        }
+
         [Test]
         public void ARoughBall_KeepsCloseToTheFlatLook() {
             int ball = Ball(1, 0);
