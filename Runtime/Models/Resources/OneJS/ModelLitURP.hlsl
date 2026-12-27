@@ -108,7 +108,8 @@ CBUFFER_START(UnityPerMaterial)
         float4 _LeafLight;
         half4 _LeafTint;
         // A mesh model's fade where its faces turn edge on (ModelEdgeFade.hlsl): where it starts and
-        // ends in x and y, 0 and 0 everywhere else, which discards nothing.
+        // ends in x and y, and its fade right before the eye, gone below z metres and whole from w.
+        // 0 everywhere else, which discards nothing.
         float4 _LeafEdge;
         // 1 where a loaded model has a colour mask (_PaintMask), 0 everywhere else, which never reads it.
         half _Painted;

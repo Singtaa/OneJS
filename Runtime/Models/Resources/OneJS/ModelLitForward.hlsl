@@ -208,6 +208,7 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
     ModelRangeClip(i.lightmapUVRange.zw, i.positionCS.xy);
     #ifndef MODEL_SPLAT
         ModelEdgeFadeClip(i.positionOS, i.positionCS.xy, _LeafEdge.xy);
+        ModelNearFadeClip(i.positionOS, i.positionCS.xy, _LeafEdge.zw);
     #endif
     #ifdef MODEL_SPLAT
         float3 planes = SplatPlanes(i.normalWS);

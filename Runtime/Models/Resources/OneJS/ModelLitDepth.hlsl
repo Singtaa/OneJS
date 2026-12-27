@@ -92,6 +92,7 @@ void DepthClip(Varyings i) {
         ModelRangeClip(i.uvRange.zw, i.positionCS.xy);
         #ifndef MODEL_SPLAT
             ModelEdgeFadeClip(i.positionOS, i.positionCS.xy, _LeafEdge.xy);
+            ModelNearFadeClip(i.positionOS, i.positionCS.xy, _LeafEdge.zw);
         #endif
     #endif
     #ifdef _VERTEX_COLOR

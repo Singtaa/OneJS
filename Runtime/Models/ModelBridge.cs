@@ -114,10 +114,10 @@ namespace OneJS.Models {
             // Its leaf light (ModelBridge.Material.cs): how far the sun wraps round it (x), how much
             // shows through it from behind (y), each 0 for none, and the power that light gathers by
             // (z); the light through's tint in sRGB; and the fade where its faces turn edge on, where
-            // it starts and ends, 0 and 0 for none.
+            // it starts and ends, 0 and 0 for none; and the metres from the eye it is gone below and whole from.
             public Vector3 leafLight = new(0, 0, 4);
             public Color leafTint = Color.white;
-            public Vector2 edgeFade;
+            public Vector2 edgeFade, nearFade;
             // Its shine (ModelBridge.Shine.cs): add's strength in x, multiply's in y, 0 and 0 for none.
             public Vector4 shine;
             // Its fade by the depth behind it (ModelBridge.Material.cs): 1 over soften's metres and 3

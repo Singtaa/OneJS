@@ -80,6 +80,23 @@ namespace OneJS.Models {
         }
 
         /// <summary>
+        /// Dithers a mesh model away right before the eye (ModelEdgeFade.hlsl), by each pixel's own
+        /// distance: gone nearer than `start` metres, whole from `end`, dithered between. A leaf card
+        /// beside a camera that stands in a crown then no longer fills the screen. In the camera's
+        /// passes, not the shadow's. 0 and 0 take it off. Not with a splat; URP only. "" when it took
+        /// it, or what was wrong.
+        /// </summary>
+        public static string SetMeshNearFade(int model, float start, float end) {
+            if (!Look(model, out var m, out var problem)) return problem;
+            bool off = start == 0 && end == 0;
+            if (!off && !(start >= 0 && end > start && !float.IsInfinity(end))) return $"nearFade is [{start}, {end}], and is [start, end] in metres with 0 <= start < end";
+            if (m.built.splat) return "a splat is ground, and takes no near fade";
+            m.built.nearFade = new Vector2(start, end);
+            ApplySurface(m.built);
+            return "";
+        }
+
+        /// <summary>
         /// A mesh model's colour in sRGB, multiplied by its vertex colours, as CreateMesh took it.
         /// An alpha that crosses 1 moves it between opaque and see-through, as one given at
         /// creation does; a cutout or depth-only mesh keeps drawing as it does. "" when it took
@@ -234,7 +251,7 @@ namespace OneJS.Models {
                 b.material.SetVector(LeafLightId, b.leafLight);
                 // SetColor takes the sRGB value and keeps it linear in a linear project, as _BaseColor.
                 b.material.SetColor(LeafTintId, b.leafTint);
-                b.material.SetVector(LeafEdgeId, b.edgeFade);
+                b.material.SetVector(LeafEdgeId, new Vector4(b.edgeFade.x, b.edgeFade.y, b.nearFade.x, b.nearFade.y));
                 b.material.SetVector(ShineId, b.shine);
             }
             // A mesh without a normal map keeps the flat `bump` picture and its frame as it was.

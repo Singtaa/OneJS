@@ -253,6 +253,38 @@ namespace OneJS.Tests.Models {
             Assert.That(Covered(card), Is.GreaterThan(50), "off again, the card draws whole");
         }
 
+        // The card faces the eye 6 metres above it, so at the frame's middle a pixel is 6 metres off and at its corners a little more.
+        [TestCase(6.5f, 7f, 0f, 0f, TestName = "NearFade_TakesAwayWhatIsNearerThanItsStart")]
+        [TestCase(5.5f, 6.5f, 0.2f, 0.8f, TestName = "NearFade_DithersBetweenItsEnds")]
+        [TestCase(1f, 5.9f, 1f, 1f, TestName = "NearFade_KeepsEveryPixelFromItsEnd")]
+        public void NearFade(float start, float end, float least, float most) {
+            int card = Card(0), faded = Card(0);
+            Assert.That(ModelBridge.SetMeshNearFade(faded, start, end), Is.Empty);
+            int whole = Covered(card), left = Covered(faded);
+            Assert.That(whole, Is.GreaterThan(500), "the card covers nothing, so nothing here is measured");
+            Assert.That(left, Is.InRange(whole * least, whole * most), $"{left} of {whole} pixels left");
+        }
+
+        [Test]
+        public void NearFade_KeepsTheEdgeFadeBesideIt_RefusesBadRanges_AndComesOff() {
+            int card = Card(0);
+            Assert.That(ModelBridge.SetMeshEdgeFade(card, 0.1f, 0.3f), Is.Empty);
+            Assert.That(ModelBridge.SetMeshNearFade(card, 0.8f, 2.5f), Is.Empty);
+            Assert.That(ModelBridge.MaterialOf(card).GetVector("_LeafEdge"), Is.EqualTo(new Vector4(0.1f, 0.3f, 0.8f, 2.5f)));
+            Assert.That(ModelBridge.SetMeshNearFade(card, 2, 1), Does.Contain("start < end"));
+            Assert.That(ModelBridge.SetMeshNearFade(card, -1, 1), Does.Contain("start < end"));
+            Assert.That(ModelBridge.SetMeshNearFade(card, 1, float.PositiveInfinity), Does.Contain("start < end"));
+            Assert.That(ModelBridge.SetMeshNearFade(card, float.NaN, 1), Does.Contain("start < end"));
+            Assert.That(ModelBridge.SetMeshNearFade(-1, 1, 2), Does.Contain("no mesh model"));
+            int whole = Covered(card);
+            ModelBridge.SceneCamera.transform.position = new Vector3(0, 0.5f, 0);
+            Assert.That(whole, Is.GreaterThan(500));
+            Assert.That(Covered(card), Is.Zero, "the eye comes to half a metre, and it is gone");
+            Assert.That(ModelBridge.SetMeshNearFade(card, 0, 0), Is.Empty);
+            Assert.That(Covered(card), Is.EqualTo(whole), "off again, it draws whole");
+            Assert.That(ModelBridge.MaterialOf(card).GetVector("_LeafEdge"), Is.EqualTo(new Vector4(0.1f, 0.3f, 0, 0)));
+        }
+
         [Test]
         public void TheLeafLight_IsRefusedOutsideNoughtToOne_AndForAModelThatIsNotAMesh() {
             int model = Square();
