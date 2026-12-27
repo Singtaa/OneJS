@@ -116,6 +116,24 @@ namespace OneJS.Models {
         }
 
         /// <summary>
+        /// Draws a see-through mesh model after the opaques and before every other see-through thing,
+        /// whatever their distances: a layer on the ground, which water in front of it or behind it
+        /// must cover. Among several such models the farthest draws first, as ever. For its actors now
+        /// and later and for scatters made after it, and while its alpha makes it see-through: at an
+        /// alpha of 1 without a blend it draws opaque. "" when it took it, or what was wrong.
+        /// </summary>
+        public static string SetMeshUnder(int model) {
+            if (!Look(model, out var m, out var problem)) return problem;
+            var b = m.built;
+            if (b.depthOnly) return "a depth-only mesh draws before the opaques already";
+            if (b.cutout >= 0) return "a cut out model draws opaque, and has no place among the see-through";
+            if (b.splat) return "a splat's ground draws opaque, and has no place among the see-through";
+            b.under = true;
+            ApplyLook(b);
+            return "";
+        }
+
+        /// <summary>
         /// Gives a mesh model a sway a vertex, which every SetMesh then carries (its last argument):
         /// how far, in the model's own units, the scene's wind moves that vertex at a strength of 1.
         /// 0 at a trunk's foot, more toward a crown's rim. Before the model's first vertices, since
@@ -187,8 +205,10 @@ namespace OneJS.Models {
             if (b.sways) material.SetFloat(SwayId, b.swayLayers ? 2 : 1);
             if (b.unlit) ModelMaterialGenerator.SetUnlit(material);
             if (b.Blended) {
-                ModelMaterialGenerator.SetBlend(material, b.blend);
+                ModelMaterialGenerator.SetBlend(material, b.blend, b.under);
                 b.seeThrough = true;
+            } else if (b.under && b.seeThrough) {
+                ModelMaterialGenerator.SetSeeThrough(material, true, true);
             }
             ApplySurface(b);
         }

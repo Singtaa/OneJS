@@ -269,6 +269,59 @@ namespace OneJS.Tests.Models {
         }
 
         [Test]
+        public void Under_IsCoveredByWaterBehindIt_WhateverTheirDistances() {
+            // A rock layer nearer the camera than the water: by distance alone the rock draws last, over it.
+            int water = ModelBridge.CreateMesh(false, false, false, 0, 0, 1, 0.9f);
+            int rock = ModelBridge.CreateMesh(false, false, false, 1, 0, 0, 1);
+            foreach (var model in new[] { water, rock }) {
+                Assert.That(ModelBridge.SetMesh(model, Square, TwoTriangles, null, null, null), Is.Empty);
+                Assert.That(ModelBridge.SetMeshUnlit(model), Is.Empty);
+            }
+            Assert.That(ModelBridge.SetMeshPremultiplied(rock, false), Is.Empty);
+            ModelBridge.Spawn(water, 0, 0, 0, 0, 1, false, false);
+            ModelBridge.Spawn(rock, 0, 0, -0.5f, 0, 1, false, false);
+            var byDistance = Shot(rock, spawn: false)[16 * 32 + 16];
+            Assert.That(byDistance.r > 250 && byDistance.b < 5, $"without it the nearer rock covers the water: {byDistance}");
+            Assert.That(ModelBridge.SetMeshUnder(rock), Is.Empty);
+            var under = Shot(rock, spawn: false)[16 * 32 + 16];
+            Assert.That(under.b, Is.GreaterThan(under.r), $"the water draws over it: {under}");
+            Assert.That(under.r, Is.InRange(5, 200), $"and the rock shows through the water: {under}");
+        }
+
+        [Test]
+        public void Under_StaysThroughColourAndVertices_IsStillDepthTested_AndRefusesWhatDrawsOpaque() {
+            const int justUnder = (int)RenderQueue.Transparent - 1;
+            int model = ModelBridge.CreateMesh(false, false, false, 1, 0, 0, 0.5f);
+            Assert.That(ModelBridge.SetMeshUnder(model), Is.Empty, "before its first vertices");
+            Assert.That(ModelBridge.SetMesh(model, Square, TwoTriangles, null, null, null), Is.Empty);
+            var material = ModelBridge.MaterialOf(model);
+            Assert.That(material.renderQueue, Is.EqualTo(justUnder));
+            Assert.That(material.GetFloat("_ZWrite"), Is.EqualTo(0f));
+            Assert.That(ModelBridge.SetMeshColor(model, 1, 0, 0, 1), Is.Empty);
+            Assert.That(material.renderQueue, Is.EqualTo((int)RenderQueue.Geometry), "at an alpha of 1 it is opaque");
+            Assert.That(ModelBridge.SetMeshColor(model, 1, 0, 0, 0.5f), Is.Empty);
+            Assert.That(material.renderQueue, Is.EqualTo(justUnder), "and under again below it");
+            int wall = ModelBridge.CreateMesh(false, false, false, 0, 1, 0, 1);
+            Assert.That(ModelBridge.SetMesh(wall, Square, TwoTriangles, null, null, null), Is.Empty);
+            Assert.That(ModelBridge.SetMeshUnlit(wall), Is.Empty);
+            ModelBridge.Spawn(model, 0, 0, 0, 0, 1, false, false);
+            ModelBridge.Spawn(wall, 0, 0, -0.5f, 0, 1, false, false);
+            var hidden = Shot(model, spawn: false)[16 * 32 + 16];
+            Assert.That(hidden.r < 5 && hidden.g > 250, $"a wall before it hides it: {hidden}");
+            int added = ModelBridge.CreateMesh(false, false, false, 1, 1, 1, 1);
+            Assert.That(ModelBridge.SetMeshUnder(added), Is.Empty);
+            Assert.That(ModelBridge.SetMeshAdditive(added), Is.Empty);
+            Assert.That(ModelBridge.MaterialOf(added).renderQueue, Is.EqualTo(justUnder), "a blend given after it");
+            int cut = ModelBridge.CreateMesh(false, false, true, 1, 1, 1, 1);
+            Assert.That(ModelBridge.SetMeshCutout(cut, 0.5f), Is.Empty);
+            Assert.That(ModelBridge.SetMeshUnder(cut), Does.Contain("cut out"));
+            int depth = ModelBridge.CreateMesh(false, false, false, 1, 1, 1, 1);
+            Assert.That(ModelBridge.SetDepthOnly(depth), Is.True);
+            Assert.That(ModelBridge.SetMeshUnder(depth), Does.Contain("depth-only"));
+            Assert.That(ModelBridge.SetMeshUnder(-1), Does.Contain("no mesh model"));
+        }
+
+        [Test]
         public void TwoSided_DrawsTheBack_LitWithItsNormalAsGiven() {
             int model = ModelBridge.CreateMesh(false, false, false, 1, 1, 1, 1);
             Assert.That(ModelBridge.SetMesh(model, Square, TwoTriangles, null, null, null), Is.Empty);

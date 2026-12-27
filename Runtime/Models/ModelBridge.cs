@@ -109,6 +109,8 @@ namespace OneJS.Models {
             public MeshBlend blend;
             // Added or premultiplied: drawn after the opaques with no depth and no shadow, whatever its alpha.
             public bool Blended => blend != MeshBlend.Alpha;
+            // Drawn before every other see-through thing while it is see-through itself (ModelBridge.Look.cs).
+            public bool under;
             // Its surface (ModelBridge.Material.cs): a rough non-metal unless given one.
             public float roughness = 1, metallic;
             // Its leaf light (ModelBridge.Material.cs): how far the sun wraps round it (x), how much
@@ -759,7 +761,7 @@ namespace OneJS.Models {
             b.once = once;
             bool seeThrough = b.baseColor.a < 1 || b.clearVertices;
             if (seeThrough != b.seeThrough && !b.depthOnly && b.cutout < 0 && !b.Blended && ModelMaterialGenerator.ModelShader != null) {
-                ModelMaterialGenerator.SetSeeThrough(b.material, seeThrough);
+                ModelMaterialGenerator.SetSeeThrough(b.material, seeThrough, b.under);
                 b.seeThrough = seeThrough;
             }
 

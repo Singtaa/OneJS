@@ -135,15 +135,16 @@ namespace OneJS.Models {
 
         /// <summary>
         /// A ModelLit material blended over what is behind it, by its alpha, or drawn opaque: a glTF
-        /// material in Blend mode, and a mesh model whose colour has an alpha below 1.
+        /// material in Blend mode, and a mesh model whose colour has an alpha below 1. `under` draws a
+        /// see-through one before every other (ModelBridge.SetMeshUnder).
         /// </summary>
-        public static void SetSeeThrough(Material material, bool seeThrough) {
+        public static void SetSeeThrough(Material material, bool seeThrough, bool under = false) {
             material.SetFloat(SurfaceId, seeThrough ? 1 : 0);
             material.SetFloat(SrcBlendId, (float)(seeThrough ? BlendMode.SrcAlpha : BlendMode.One));
             material.SetFloat(DstBlendId, (float)(seeThrough ? BlendMode.OneMinusSrcAlpha : BlendMode.Zero));
             material.SetFloat(ZWriteId, seeThrough ? 0 : 1);
             material.SetOverrideTag("RenderType", seeThrough ? "Transparent" : "Opaque");
-            material.renderQueue = (int)(seeThrough ? RenderQueue.Transparent : RenderQueue.Geometry);
+            material.renderQueue = (int)(seeThrough ? RenderQueue.Transparent : RenderQueue.Geometry) - (seeThrough && under ? 1 : 0);
         }
 
         /// <summary>
@@ -160,8 +161,8 @@ namespace OneJS.Models {
         /// `_Premultiplied` 1 where the shader multiplies the picture's colour by its alpha and 2
         /// where the picture comes multiplied already. Alpha leaves it as SetSeeThrough does.
         /// </summary>
-        public static void SetBlend(Material material, MeshBlend blend) {
-            SetSeeThrough(material, blend != MeshBlend.Alpha);
+        public static void SetBlend(Material material, MeshBlend blend, bool under = false) {
+            SetSeeThrough(material, blend != MeshBlend.Alpha, under);
             material.SetFloat(PremultipliedId, blend == MeshBlend.Premultiplied ? 1 : blend == MeshBlend.PremultipliedTexture ? 2 : 0);
             if (blend == MeshBlend.Add) material.SetFloat(DstBlendId, (float)BlendMode.One);
             if (blend == MeshBlend.Premultiplied || blend == MeshBlend.PremultipliedTexture) material.SetFloat(SrcBlendId, (float)BlendMode.One);
