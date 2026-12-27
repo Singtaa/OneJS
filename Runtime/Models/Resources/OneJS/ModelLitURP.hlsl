@@ -267,10 +267,9 @@ float Dissolved() {
     return max(_Dissolve, MODEL_ACTOR_DISSOLVE);
 }
 
-// The lit pass's clip for a depth pass, by the base map's alpha times the colour's and `vertexAlpha`.
-float ClipAt(float3 positionOS, float2 uv, half vertexAlpha) {
-    float alpha = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv).a * _BaseColor.a * vertexAlpha;
-    return ModelClip(positionOS, alpha, _AlphaClip, _Cutoff, Dissolved(), _DissolveScale);
+// The alpha the lit pass clips by, for a depth pass: the base map's times the colour's and `vertexAlpha`.
+float AlphaAt(float2 uv, half vertexAlpha) {
+    return SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv).a * _BaseColor.a * vertexAlpha;
 }
 
 #endif

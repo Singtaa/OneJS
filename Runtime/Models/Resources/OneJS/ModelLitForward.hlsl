@@ -205,10 +205,11 @@ Varyings Vert(Attributes v) {
 half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
     UNITY_SETUP_INSTANCE_ID(i);
     MODEL_COPY_SETUP(i)
-    ModelRangeClip(i.lightmapUVRange.zw, i.positionCS.xy);
+    // What the fades leave of this pixel, clipped below once the last picture is read (ModelRangeKept).
+    float kept = ModelRangeKept(i.lightmapUVRange.zw, i.positionCS.xy);
     #ifndef MODEL_SPLAT
-        ModelEdgeFadeClip(i.positionOS, i.positionCS.xy, _LeafEdge.xy);
-        ModelNearFadeClip(i.positionOS, i.positionCS.xy, _LeafEdge.zw);
+        kept = min(kept, ModelEdgeKept(i.positionOS, i.positionCS.xy, _LeafEdge.xy));
+        kept = min(kept, ModelNearKept(i.positionOS, i.positionCS.xy, _LeafEdge.zw));
     #endif
     #ifdef MODEL_SPLAT
         float3 planes = SplatPlanes(i.normalWS);
@@ -271,6 +272,7 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
     half3 fogColor = _DstBlend == 1 ? (half3)0 : (half3)_OneJSFogColor.rgb * cover;
 
     if (_Unlit > 0.5) {
+        clip(kept);
         half3 flat = lerp(UnderWaterline(base.rgb + emission, i.positionWS.y, cover), fogColor, fog);
         return half4(flat, OutputAlpha(base.a, IsSurfaceTypeTransparent(_Surface)));
     }
@@ -322,6 +324,7 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
             d.bakedGI *= _AmbientTint.rgb;
         #endif
     }
+    clip(kept);
     d.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
     d.shadowMask = half4(1, 1, 1, 1);
 

@@ -84,15 +84,15 @@ Varyings Vert(Attributes v) {
 }
 
 // What every depth pass discards: by the range (the shadow's cut, or the camera's dither), then
-// as the lit pass clips.
+// as the lit pass clips. The picture is read before the first of them (ModelRangeKept).
 void DepthClip(Varyings i) {
     #if defined(MODEL_PASS_SHADOW_CASTER)
-        ModelRangeShadowClip(i.uvRange.zw);
+        float kept = ModelRangeShadowKept(i.uvRange.zw);
     #else
-        ModelRangeClip(i.uvRange.zw, i.positionCS.xy);
+        float kept = ModelRangeKept(i.uvRange.zw, i.positionCS.xy);
         #ifndef MODEL_SPLAT
-            ModelEdgeFadeClip(i.positionOS, i.positionCS.xy, _LeafEdge.xy);
-            ModelNearFadeClip(i.positionOS, i.positionCS.xy, _LeafEdge.zw);
+            kept = min(kept, ModelEdgeKept(i.positionOS, i.positionCS.xy, _LeafEdge.xy));
+            kept = min(kept, ModelNearKept(i.positionOS, i.positionCS.xy, _LeafEdge.zw));
         #endif
     #endif
     #ifdef _VERTEX_COLOR
@@ -100,7 +100,9 @@ void DepthClip(Varyings i) {
     #else
         half alpha = 1;
     #endif
-    ClipAt(i.positionOS, i.uvRange.xy, alpha);
+    alpha = AlphaAt(i.uvRange.xy, alpha);
+    clip(kept);
+    ModelClip(i.positionOS, alpha, _AlphaClip, _Cutoff, Dissolved(), _DissolveScale);
 }
 
 #if defined(MODEL_PASS_SHADOW_CASTER)

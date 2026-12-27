@@ -143,10 +143,10 @@ half4 SplatLayer(sampler2D layer, float2 uv, float perMetre, float3 positionWS, 
 
 void Surf(Input i, inout SurfaceOutputStandard o) {
     #ifdef UNITY_PASS_SHADOWCASTER
-        ModelRangeShadowClip(i.lightmapUVRange.zw);
+        float kept = ModelRangeShadowKept(i.lightmapUVRange.zw);
     #else
         float4 clipPos = UnityWorldToClipPos(i.worldPos);
-        ModelRangeClip(i.lightmapUVRange.zw, (clipPos.xy / clipPos.w * 0.5 + 0.5) * _ScreenParams.xy);
+        float kept = ModelRangeKept(i.lightmapUVRange.zw, (clipPos.xy / clipPos.w * 0.5 + 0.5) * _ScreenParams.xy);
     #endif
     float2 uv = i.uv_BaseMap;
     #ifdef MODEL_SPLAT
@@ -189,6 +189,7 @@ void Surf(Input i, inout SurfaceOutputStandard o) {
     #endif
     o.Alpha = base.a;
     if (_Unlit > 0.5) {
+        clip(kept);
         o.Albedo = 0;
         o.Emission = base.rgb + emission;
         return;
@@ -209,6 +210,8 @@ void Surf(Input i, inout SurfaceOutputStandard o) {
     if (UNITY_ACCESS_INSTANCED_PROP(ModelActorLight, _ActorLightmapST).x > 0) {
         o.Emission += o.Albedo * (1.0 - o.Metallic) * o.Occlusion * UNITY_SAMPLE_TEX2DARRAY(_OjLightmap, ModelLightmapPage(i.lightmapUVRange.xy)).rgb;
     }
+    // After the last picture is read (ModelRangeKept).
+    clip(kept);
 }
 
 // The fog, over the lit colour. A forward light's pass adds its light into fog that hides it

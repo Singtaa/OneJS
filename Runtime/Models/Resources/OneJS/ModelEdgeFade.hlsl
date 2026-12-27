@@ -15,29 +15,29 @@
 #ifndef ONEJS_MODEL_EDGE_FADE_INCLUDED
 #define ONEJS_MODEL_EDGE_FADE_INCLUDED
 
-// Interleaved gradient noise, as ModelRangeClip's, kept off 0 and 1 so what is wholly kept keeps every pixel.
+// Interleaved gradient noise, as ModelRangeKept's, kept off 0 and 1 so what is wholly kept keeps every pixel.
 float ModelFadeNoise(float2 pixel) {
     return 0.002 + 0.996 * frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
 }
 
-// Discards a pixel of a face turned edge on: `edge` is where the fade starts and ends, in how
+// Below 0 for a pixel to clip (after the pass's last picture is read, see ModelRangeKept), of a face turned edge on: `edge` is where the fade starts and ends, in how
 // squarely the face meets the eye (|N.V|, 0 edge on, 1 face on), each 0 for none. `pixel` is its
 // place on the screen in pixels.
-void ModelEdgeFadeClip(float3 positionOS, float2 pixel, float2 edge) {
-    if (edge.y <= 0) return;
+float ModelEdgeKept(float3 positionOS, float2 pixel, float2 edge) {
+    if (edge.y <= 0) return 1;
     float3 p = ModelObjectToWorld(positionOS);
     float3 face = normalize(cross(ddy(p), ddx(p)));
     float facing = abs(dot(face, GetWorldSpaceNormalizeViewDir(p)));
     float keep = saturate((facing - edge.x) / max(edge.y - edge.x, 1e-4));
-    clip(keep - ModelFadeNoise(pixel));
+    return keep - ModelFadeNoise(pixel);
 }
 
-// Discards a pixel close to the eye: `near` is the distances in metres it is gone below and whole
+// Below 0 for a pixel to clip, as above, close to the eye: `near` is the distances in metres it is gone below and whole
 // from, each 0 for none.
-void ModelNearFadeClip(float3 positionOS, float2 pixel, float2 near) {
-    if (near.y <= 0) return;
+float ModelNearKept(float3 positionOS, float2 pixel, float2 near) {
+    if (near.y <= 0) return 1;
     float metres = distance(ModelObjectToWorld(positionOS), GetCameraPositionWS());
-    clip(saturate((metres - near.x) / max(near.y - near.x, 1e-4)) - ModelFadeNoise(pixel));
+    return saturate((metres - near.x) / max(near.y - near.x, 1e-4)) - ModelFadeNoise(pixel);
 }
 
 #endif
