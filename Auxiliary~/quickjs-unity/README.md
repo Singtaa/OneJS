@@ -9,7 +9,8 @@ quickjs-unity/
 ├── quickjs/                 # Submodule: Bellard's QuickJS, used by every .sh build
 ├── quickjs-ng/              # Submodule: quickjs-ng, used only by the MSVC/CMake path
 ├── src/
-│   └── quickjs_unity.c     # Unity wrapper: interop marshaling, callback table, exports
+│   ├── quickjs_unity.c     # Unity wrapper: interop marshaling, callback table, exports
+│   └── small_blocks.h      # The engine's own memory for small blocks
 ├── build.sh                # macOS build
 ├── build-linux.sh          # Linux x64 build
 ├── build-windows.sh        # Windows cross-compile (MinGW), the shipped DLL
@@ -20,6 +21,7 @@ quickjs-unity/
 ├── check-plugin-deps.py    # Verifies the shipped binaries' dynamic dependencies, and that the DLL is stripped
 ├── test_check_plugin_deps.py # Feeds its PE reader a DLL with and without debug sections
 ├── load-plugin-smoke.py    # Loads this platform's shipped binary and checks qjs_abi_version against the C#
+├── test_small_blocks.c     # Checks that memory: random use, eight threads, running out
 ├── bench-dispatch.py       # Benchmarks __dispatchEvent on the shipped native engine
 └── CMakeLists.txt          # CMake build (Windows MSVC)
 ```
@@ -106,6 +108,16 @@ the build machine only surfaces at load time on someone else's machine.
 | `qjs_take_last_error()` | Take the error a callback threw (message, then its frames); C# throws or logs it as a `JSException` |
 | `qjs_set_cs_invoke_callback()` | Register the C# dispatch handler (also `_log_`, `_release_handle_`, `_zeroalloc_`, `_free_` variants) |
 | `qjs_free()` | Free memory the native side allocated for C# |
+
+## Memory
+
+Blocks of up to 256 bytes come from `src/small_blocks.h`, not from the system's `malloc`: making one small array takes three of them, and games make thousands a frame. Measured on a Mac with the cheese game's physics (6,700 blocks a frame): 0.51 to 0.35 ms, 31% less; code that makes no garbage is unchanged. The MSVC build has it off (`SB_OFF`), because quickjs-ng wants other functions.
+
+```bash
+cc -g -fsanitize=address,undefined -Iquickjs -Isrc -o /tmp/tsb test_small_blocks.c quickjs/libquickjs.a -lm -ldl -lpthread && /tmp/tsb
+```
+
+CI runs that and the same with `-fsanitize=thread`. Xcode 16.4's own address and thread checkers can't start on macOS 26 (an empty program hangs or crashes too): there, use `-fsanitize=undefined`.
 
 ## Handle System
 

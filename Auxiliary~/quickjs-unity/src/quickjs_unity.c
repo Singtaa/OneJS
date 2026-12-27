@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "quickjs.h"
+#include "small_blocks.h"
 
 // Platform
 
@@ -57,6 +58,7 @@ typedef struct {
     unsigned int magic;
     unsigned int generation;
     JSRuntime* rt;
+    SBHeap* heap;
     JSContext* ctx;
     JSValue callbacks[QJS_MAX_CALLBACKS];
     int callback_next;
@@ -1438,12 +1440,16 @@ static void qjs_release_rejections(QjsContext* instance, int report) {
 // Lifecycle
 
 QJS_API QjsContext* qjs_create() {
-    JSRuntime* rt = JS_NewRuntime();
-    if (!rt) return NULL;
+    SBHeap* heap = (SBHeap*)malloc(sizeof(SBHeap));
+    if (!heap) return NULL;
+    JSRuntime* rt = sb_new_runtime(heap);
+    if (!rt) { sb_end(heap); free(heap); return NULL; }
 
     JSContext* ctx = JS_NewContext(rt);
     if (!ctx) {
         JS_FreeRuntime(rt);
+        sb_end(heap);
+        free(heap);
         return NULL;
     }
 
@@ -1451,12 +1457,15 @@ QJS_API QjsContext* qjs_create() {
     if (!wrapper) {
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
+        sb_end(heap);
+        free(heap);
         return NULL;
     }
 
     wrapper->magic = QJS_MAGIC;
     wrapper->generation = next_generation();
     wrapper->rt = rt;
+    wrapper->heap = heap;
     wrapper->ctx = ctx;
     wrapper->rejection_count = 0;
     wrapper->rejections_dropped = 0;
@@ -1469,6 +1478,8 @@ QJS_API QjsContext* qjs_create() {
         free(wrapper);
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
+        sb_end(heap);
+        free(heap);
         return NULL;
     }
 
@@ -1507,6 +1518,8 @@ QJS_API void qjs_destroy(QjsContext* instance) {
 
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
+    sb_end(instance->heap);
+    free(instance->heap);
     free(instance);
 }
 

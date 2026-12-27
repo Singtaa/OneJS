@@ -48,6 +48,24 @@ jobs:
       - run: python3 Auxiliary~/quickjs-unity/test_check_plugin_deps.py
       - run: python3 Auxiliary~/quickjs-unity/check-plugin-deps.py
 
+  # The engine's own memory (src/small_blocks.h): a fault there is a crash or a wrong value anywhere in an app.
+  small-blocks:
+    name: Small blocks (${{ matrix.check }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ['address,undefined', thread]
+
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 Auxiliary~/quickjs-unity/quickjs
+      - working-directory: Auxiliary~/quickjs-unity
+        run: |
+          make -C quickjs CC="gcc -g -fsanitize=${{ matrix.check }}" libquickjs.a > /dev/null
+          gcc -g -O1 -Wall -fsanitize=${{ matrix.check }} -fno-sanitize-recover=undefined -Iquickjs -Isrc -o /tmp/tsb test_small_blocks.c quickjs/libquickjs.a -lm -ldl -lpthread
+          ASAN_OPTIONS=detect_leaks=0 /tmp/tsb
+
   # The WebGL jslib runs only in a browser player, and its tests sit in a ~
   # folder Unity never imports, so nothing else here would ever run them. Node's
   # indirect eval scopes declarations exactly as a browser's does, which is what

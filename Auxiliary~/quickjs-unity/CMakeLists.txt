@@ -24,6 +24,9 @@ target_include_directories(quickjs_unity PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/quickjs-ng
 )
 
+# quickjs-ng wants other memory functions than src/small_blocks.h has.
+target_compile_definitions(quickjs_unity PRIVATE SB_OFF)
+
 target_link_libraries(quickjs_unity PRIVATE qjs)
 
 # Windows-specific settings
