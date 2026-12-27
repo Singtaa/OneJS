@@ -73,6 +73,8 @@ namespace OneJS.Models {
             public Bounds[] skinSpaces;
             public bool? gpuSkinned;
             public SkinLayout skinLayout;
+            // Its joints as Joints lists them (ModelBridge.JointTurns.cs), read when first asked for.
+            public JointList jointList;
             public Dictionary<Material, SkinMaterial> skinMaterials;
         }
 
@@ -192,6 +194,8 @@ namespace OneJS.Models {
             public int gpuBase, gpuJoints;
             public AnimationState[] states;
             public float[] pose;
+            // Its joints turned on top of its clips (ModelBridge.JointTurns.cs), null until one is asked for.
+            public JointTurns turns;
             // Its rectangle of the baked light's atlas, as a uv scale and offset; zero when it has none.
             public Vector4 atlas;
             // The light at its middle from the probe grid, and where its middle was when it was taken.
@@ -1022,6 +1026,7 @@ namespace OneJS.Models {
                 // And a skin on the graphics card takes that pose now, since its palette is only
                 // written for an actor already seen (ModelBridge.GpuSkin.cs).
                 if (a.gpuSkins != null) WritePose(a);
+                if (a.turns != null) a.turns.changed = true;
             }
             Clock(a, state);
             return true;
@@ -1313,6 +1318,7 @@ namespace OneJS.Models {
             _actors.Clear();
             StopClocks();
             StopGpuSkins();
+            StopTurns();
             StopColors();
             StopShine();
             StopOcclusion();

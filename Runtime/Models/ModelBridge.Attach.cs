@@ -12,11 +12,7 @@ namespace OneJS.Models {
         /// <summary>A loaded model's joints by name, one a line: the bones its skins are bound to, in the file's order.</summary>
         public static string Joints(int model) {
             if (!_models.TryGetValue(model, out var m) || m.template == null) return "";
-            var names = new List<string>();
-            foreach (var skin in m.template.GetComponentsInChildren<SkinnedMeshRenderer>(true)) {
-                foreach (var bone in skin.bones) if (bone != null && !names.Contains(bone.name)) names.Add(bone.name);
-            }
-            return string.Join("\n", names);
+            return string.Join("\n", JointsOf(m).names);
         }
 
         /// <summary>

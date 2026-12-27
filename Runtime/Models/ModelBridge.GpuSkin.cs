@@ -424,7 +424,8 @@ namespace OneJS.Models {
             foreach (var a in _gpuSkinned) {
                 if (a.go == null) continue;
                 if (a.attached != null) CullByWhatItCarries(a);
-                if (Moved(a)) WritePose(a);
+                // Both are asked: each forgets what it answers.
+                if (Moved(a) | TurnsChanged(a)) WritePose(a);
             }
             if (!_paletteChanged) return;
             _paletteChanged = false;
@@ -478,6 +479,8 @@ namespace OneJS.Models {
             foreach (var skin in a.gpuSkins) {
                 if (skin.renderer != renderer) continue;
                 WriteJoints(a, a.gpuWritten[skin.run]);
+                // Written before this frame's turns: again once they are made.
+                if (a.turns != null) a.turns.changed = true;
                 return;
             }
         }
