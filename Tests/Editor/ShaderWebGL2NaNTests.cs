@@ -20,7 +20,7 @@ namespace OneJS.Tests.Editor {
     /// flush to 0 (LightBake's triangle counter was one until the walk below found it).
     ///
     /// Every pass of every shader in the package, both stages, with no keywords and with each of the
-    /// pass's keywords alone. The negative controls are two earlier LightBake.shaders: this scanner
+    /// pass's keywords alone, Unity's stereo ones left out. The negative controls are two earlier LightBake.shaders: this scanner
     /// found 112 such constants in 3e2c4bd's, and 5 in 9a4d617's, where `incoming` held a bool as an
     /// all-ones mask. Neither is kept in the package, since it would be a shader this test walks;
     /// <see cref="TheScannerFindsANaNInEitherBitsToFloat"/> holds their lines.
@@ -177,8 +177,20 @@ namespace OneJS.Tests.Editor {
                 "Shader \"T\" { SubShader { Pass { PackageRequirements { \"com.unity.test-framework\" } } } }"));
         }
 
+        /// <summary>
+        /// Unity adds its four stereo keywords to every pass that includes UnityCG, for headsets, and strips them
+        /// from a player without XR, which every WebGL player is. They were half of this walk's compiles.
+        /// </summary>
+        static bool IsStereo(string keyword) => keyword.StartsWith("STEREO_", StringComparison.Ordinal) || keyword == "UNITY_SINGLE_PASS_STEREO";
+
         [Test]
-        [Timeout(900000)] // compiles every shader for WebGL 2: over 150 s on a quiet PC, and the default limit is 180
+        public void OnlyUnitysStereoKeywordsAreLeftOut() {
+            var all = new[] { "STEREO_INSTANCING_ON", "UNITY_SINGLE_PASS_STEREO", "STEREO_MULTIVIEW_ON", "STEREO_CUBEMAP_RENDER_ON", "INSTANCING_ON", "_SCATTER" };
+            Assert.AreEqual(new[] { "INSTANCING_ON", "_SCATTER" }, all.Where(k => !IsStereo(k)).ToArray());
+        }
+
+        [Test]
+        [Timeout(900000)] // compiles every shader for WebGL 2: about a minute on a busy Mac, longer on a PC, and the default limit is 180
         public void NoShaderInThePackageHoldsANaNOrAComputedIntInAFloatForWebGL2() {
             var root = PackageRoot();
             var shaders = AssetDatabase.FindAssets("t:Shader", new[] { root })
@@ -214,7 +226,7 @@ namespace OneJS.Tests.Editor {
                         var id = new PassIdentifier((uint)si, (uint)pi);
                         foreach (var stage in new[] { ShaderType.Vertex, ShaderType.Fragment }) {
                             var sets = new List<string[]> { new string[0] };
-                            sets.AddRange(ShaderUtil.GetPassKeywords(shader, id, stage).Select(k => k.name).Distinct().Select(k => new[] { k }));
+                            sets.AddRange(ShaderUtil.GetPassKeywords(shader, id, stage).Select(k => k.name).Distinct().Where(k => !IsStereo(k)).Select(k => new[] { k }));
                             foreach (var set in sets) {
                                 var where = $"{path} subshader {si} pass {pi} {stage} [{string.Join(" ", set)}]";
                                 // For an external tool: the GLSL as text, where a build's is packed.
