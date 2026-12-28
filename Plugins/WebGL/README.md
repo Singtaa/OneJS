@@ -63,8 +63,11 @@ Contract notes:
 - Argument memory is owned by the C# caller (`InvokeCallback`/`NoAlloc` allocate
   and free): the jslib must not free it
 - `outResultPtr` is null for the zero-alloc invoke family
-- Handler exceptions and stale handles log `console.error` but return success,
-  so one broken JS handler can't abort remaining C# listeners on the same event
+- A handler that throws logs `console.error`. A call that wants no result still
+  returns 0, so one broken JS handler can't abort remaining C# listeners on the
+  same event; a call that wants one returns -5
+- A stale handle returns -6 and a dead context -1. The C# wrappers warn once and
+  carry on
 
 ### Event Dispatch (optimized)
 1. C# calls `qjs_dispatch_event(ctx, ...)` directly (not eval)
