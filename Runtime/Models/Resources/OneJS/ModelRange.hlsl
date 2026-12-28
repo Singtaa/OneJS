@@ -31,9 +31,11 @@ float2 ModelRange(float3 origin) {
 //
 // Every fade here and in ModelEdgeFade.hlsl answers instead of discarding, because where it is
 // discarded matters: a graphics card finds a picture's mip, and any ddx, from a pixel's neighbours,
-// and a neighbour already discarded may have nothing to say. Its picture then reads at the smallest
-// mip, where a leaf card is its mean alpha all over, and a cut-out card dithers into a solid box.
-// So a pass takes these first, reads its pictures, and clips after the last of them.
+// and on WebGPU Unity writes clip() as "discard; return;", which ends a neighbour before it reads
+// anything. The picture then reads at too small a mip, where a leaf card is its mean alpha all over,
+// and a cut-out card dithers into a solid box (measured on an M4 Pro: without that return, or with
+// the picture read first, it stays cut out). So a pass takes these first, reads its pictures, and
+// clips after the last of them.
 float ModelRangeKept(float2 range, float2 pixel) {
     // Interleaved gradient noise, kept off 0 and 1 so a copy wholly inside keeps every pixel.
     float n = 0.002 + 0.996 * frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
