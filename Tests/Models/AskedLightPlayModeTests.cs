@@ -53,9 +53,10 @@ namespace OneJS.Tests.Models {
             }
         }
 
-        // 12% either way: the surface keeps 4% for its reflection of the ambient's average.
-        static void Matches(Color drawn, Color asked, string what) {
-            for (int c = 0; c < 3; c++) Assert.That(drawn[c], Is.EqualTo(asked[c]).Within(12).Percent, $"{what}: drawn {drawn}, asked {asked}");
+        // 12% either way, and up to 4% of the light from all round: a matt surface still reflects that much of
+        // it, which on a ceiling over a dark ground is more than 12% of what the ground gives.
+        static void Matches(Color drawn, Color asked, Color round, string what) {
+            for (int c = 0; c < 3; c++) Assert.That(drawn[c], Is.EqualTo(asked[c]).Within(0.12f * asked[c] + 0.04f * round[c]), $"{what}: drawn {drawn}, asked {asked}");
         }
 
         [UnityTest]
@@ -67,8 +68,9 @@ namespace OneJS.Tests.Models {
             // Unity works an ambient out again between frames, not at once.
             yield return null;
             yield return null;
-            Matches(Drawn(true), Sky.linear * 0.8f, "a floor under the sky");
-            Matches(Drawn(false), Ground.linear * 0.8f, "a ceiling over the ground");
+            Color sky = Sky.linear * 0.8f, ground = Ground.linear * 0.8f, round = (sky + ground) / 2;
+            Matches(Drawn(true), sky, round, "a floor under the sky");
+            Matches(Drawn(false), ground, round, "a ceiling over the ground");
         }
     }
 }
