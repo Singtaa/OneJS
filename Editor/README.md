@@ -71,7 +71,7 @@ The inspector shows different UI depending on the PanelSettings configuration:
 
 When fully initialized, the Panel Settings field sits above the status section, outside the tabs, and the inspector shows four tabs:
 
-- **Project**: tick mode, Don't Destroy On Load, live reload (Keep Component State, poll interval, Janitor), preloads, globals. Each of the two lists has one **+** under it at the right: a new entry is blank (growing a serialized array copies the last element, so `AddListEntry` clears it), scrolled into view, and its first field focused. A long key or value shrinks to an ellipsis with the whole text in its tooltip, so every row's **X** stays in view at any inspector width (`Shrinkable`)
+- **Project**: tick mode, Don't Destroy On Load, live reload (Keep Component State, Janitor), preloads, globals. Each of the two lists has one **+** under it at the right: a new entry is blank (growing a serialized array copies the last element, so `AddListEntry` clears it), scrolled into view, and its first field focused. A long key or value shrinks to an ellipsis with the whole text in its tooltip, so every row's **X** stays in view at any inspector width (`Shrinkable`)
 - **UI**: Stylesheets, and the assigned PanelSettings asset's own inspector
 - **Packs**: Pack list with per-row Extract (**E**), Delete extracted (**D**) and remove (**X**), plus Extract All and Delete All Extracted
 - **Build**: Build output (bundle, source map, Include Source Map, Precompile Styles, Exclude From Build), type generation, scaffolding (default files with Restore)
@@ -353,7 +353,7 @@ speed. Disable with `ShowCursor = false`, resize with `CursorScale`.
 
 ## Templates
 
-The `Templates/` directory contains TextAsset templates scaffolded by `Initialize Project`: `package.json`, `tsconfig.json`, `esbuild.config.mjs`, `index.tsx`, `main.uss`, `global.d.ts`, `gitignore` (written as `.gitignore`), `AGENTS.md` and `CLAUDE.md`. Notes on five of them:
+The `Templates/` directory contains TextAsset templates scaffolded by `Initialize Project`: `package.json`, `tsconfig.json`, `esbuild.config.mjs`, `index.tsx`, `main.uss`, `global.d.ts`, `gitignore` (written as `.gitignore`), `AGENTS.md` and `CLAUDE.md`.
 
 - `esbuild.config.mjs.txt` is one `oneJSConfig({ entry: "index.tsx", plugins: [...] })` call from `onejs-unity/esbuild`, which holds the IIFE format, the `__exports` global, the React aliases, the plugins and the `NODE_ENV` define, so a fix to the build reaches existing projects through an npm update. Keep the multi-line `plugins: [` list: `ojplay init --unity` and `ojplay add` insert their plugins into it.
 - `package.json.txt` runs the config through `onejs-unity build` and `onejs-unity watch`.

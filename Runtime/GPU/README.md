@@ -88,8 +88,9 @@ shader.dispose()
 | `SetFloat/Int/Bool/Vector/Matrix` | `void` | Set shader uniforms by name |
 | `PropertyToID(name)` then `SetFloatById/SetIntById/SetVectorById` | `int` / `void` | Set uniforms by cached property id |
 | `CreateBuffer(count, stride)` / `DisposeBuffer(handle)` | `int` / `void` | Compute buffer lifetime |
-| `SetBufferBits(handle, bits)` | `void` | Upload data as comma-joined int32 bit patterns (`BufferBits`); what onejs-unity uses when `HasBufferBits` is true |
-| `SetBufferData(handle, json)` | `void` | Upload data as a JSON array of floats, for an onejs-unity from before `SetBufferBits` |
+| `SetBufferWords(handle, words)` | `void` | Upload a `Float32Array`, `Int32Array` or `Uint32Array` when `HasBufferWords` is true |
+| `SetBufferBits(handle, bits)` | `void` | Upload int32 bit patterns as text when only `HasBufferBits` is available |
+| `SetBufferData(handle, json)` | `void` | Upload a JSON array of floats when neither word nor bit uploads apply |
 | `BindBuffer(shader, kernel, name, buffer)` | `void` | Bind buffer to kernel |
 | `CreateRenderTexture(w, h, randomWrite)` / `ResizeRenderTexture` / `DisposeRenderTexture` | `int` / `bool` / `void` | Render targets for `textureRW` |
 | `SetTexture` / `SetTextureById(shader, kernel, name or id, rt)` | `void` | Bind a render texture to a kernel |
@@ -177,12 +178,12 @@ With zero-alloc bindings properly configured, `JSRunner.Update()` should show **
 - The element registers with `BackdropBlurManager` on attach and unregisters on detach. The manager creates itself with the first element and destroys itself with the last.
 - The manager renders the 3D scene only (no UI) through a clone camera into a half-resolution target, then runs a two-pass Gaussian blur (`Hidden/OneJS/BackdropBlur`) sized for the largest `blur` in use. Pipeline-agnostic: Built-in, URP, HDRP.
 - The element shows that target through an internal background child, counter-rotated so it stays screen-aligned, with a tint overlay above it and below the user's children.
-- `blur` is in screen pixels (default 10). `tint` sets hue and opacity (default white at 0.15); the React wrapper parses only `rgb()`/`rgba()` strings.
+- `blur` is in screen pixels (default 10). `tint` sets hue and opacity (default white at 0.15). The React wrapper accepts the same colours as `style`.
 
 ## Notes
 
 - Shaders must be registered before they can be loaded from JavaScript
 - Use `Resources.Load<ComputeShader>()` for test shaders
-- Buffer data crosses as text holding each 32-bit word's int32 bit pattern (`BufferBits.cs`): exact for float, int and uint buffers, and about 5x cheaper than JSON to write 4096 floats (`Tests/BufferTransportBenchmark.cs`). Raw bytes cannot cross, since a bridge string ends at its first NUL; a zero-copy path needs a native entry point
+- Buffer uploads pass typed array bytes through `InteropType.TypedArray`. On older runtimes, onejs-unity tries `SetBufferBits` before falling back to JSON.
 - For high-performance scenarios, consider reducing readback frequency
 - Use `createDispatcher()` for zero-alloc per-frame GPU operations

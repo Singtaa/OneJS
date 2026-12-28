@@ -70,7 +70,7 @@ PlayMode (`Tests/*.cs`):
 | `JSRunnerEventSystemPlaymodeTests.cs` | The EventSystem JSRunner creates, per input backend |
 | `JSPadPlaymodeTests.cs` | JSPad temp dirs, build state, execution |
 | `PackUtilsPlaymodeTests.cs` | Pack global injection, platform defines, `__pack()` API |
-| `JSRunnerPlaymodeTests.cs` | A single `Assert.Pass` placeholder; the real JSRunner tests are disabled pending a scene-based rewrite |
+| `JSRunnerPlaymodeTests.cs` | `NoPanelSettings_WarnsOnce` checks that a runner without Panel Settings warns exactly once |
 | `CartRunnerPlaymodeTests.cs` | A runner linked to a real root cart: the Library build runs with the cart as working directory and hot reloads; a missing or duplicate name does not start, and is what it logs even with no Panel Settings |
 
 EditMode (`Tests/Editor/`):

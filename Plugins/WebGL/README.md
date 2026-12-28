@@ -129,7 +129,7 @@ The bundle ships as a TextAsset, as on every other platform (nothing goes throug
 | Tick Loop | Unity Update → `__tick()` | Browser RAF → `__webglTick()` |
 | Microtasks | `ExecutePendingJobs()` | Browser handles natively |
 | GC | QuickJS GC | Browser GC |
-| Event Dispatch | `qjs_eval()` | `qjs_dispatch_event()` (fast path) |
+| Event Dispatch | `DispatchEventFast` for most events, `qjs_eval()` for strings and fallback | `qjs_dispatch_event()` (fast path) |
 | Delegate Callbacks | Native callback table (4096 slots) | Per-context `Map` registry (unbounded) |
 
 ## Gotchas

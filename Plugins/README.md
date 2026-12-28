@@ -134,7 +134,9 @@ with the same command CI uses (add `--platform linux/amd64` on Apple Silicon):
 
 ```bash
 cd <package root>
-docker run --rm -v "$PWD":/repo -w /repo public.ecr.aws/docker/library/ubuntu:22.04 bash -c \
+docker run --rm -v "$PWD":/repo -w /repo \
+  ghcr.io/singtaa/onejs-ci-ubuntu@sha256:0a614bbcf6a6fde1cf14b6b331f6a8917ce39498f8bfe8b900ba1135f3ab2bec \
+  bash -c \
   "apt-get update -qq && apt-get install -y -qq gcc make > /dev/null && bash Auxiliary~/quickjs-unity/build-linux.sh"
 ```
 

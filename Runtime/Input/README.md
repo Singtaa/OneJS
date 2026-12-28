@@ -26,8 +26,8 @@ exist.
 That is deliberate. `InputBridge` uses Input System types in its method
 *signatures*, not only in its bodies: `RegisterActionAsset(InputActionAsset)`
 cannot be stubbed without the package. The alternative was a second copy of the
-whole method surface (66 methods) guarded by `#if`, which would have to be kept in step by hand
-forever, and would still be unable to mirror those methods.
+whole method surface guarded by `#if`. We would have to keep both copies
+in sync by hand and still could not mirror those methods.
 
 Without the package a game reads input through `setInputBackend` instead. That
 seam already exists for the OJPlay container, which feeds input from browser
