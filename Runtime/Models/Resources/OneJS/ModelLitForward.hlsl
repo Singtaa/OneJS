@@ -286,7 +286,10 @@ half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target {
         // the frame its tangents give. One read either way.
         bool ownFrame = _NormalFlow.z > 0.5;
         float2 normalUV = ownFrame ? ModelNormalUV(i.uv, _BaseMap_ST, _NormalMap_ST, _NormalFlow.xy, _OjWindClock.x) : i.uv;
-        s.normalTS = UnpackNormalScale(SAMPLE_TEXTURE2D(_NormalMap, sampler_NormalMap, normalUV), _NormalScale);
+        half4 bump = SAMPLE_TEXTURE2D(_NormalMap, sampler_NormalMap, normalUV);
+        // A mesh model's map is the bridge's own copy, x and y in red and green on every platform.
+        // UnpackNormalScale reads what the project packs its imported maps as, alpha and green on Android.
+        s.normalTS = ownFrame ? UnpackNormalMapRGorAG(half4(bump.rgb, 1), _NormalScale) : UnpackNormalScale(bump, _NormalScale);
         s.occlusion = lerp(1.0, SAMPLE_TEXTURE2D(_OcclusionMap, sampler_OcclusionMap, i.uv).r, _OcclusionStrength);
         float3 bitangent = i.tangentWS.w * cross(normalWS, i.tangentWS.xyz);
         half3x3 frame = half3x3(i.tangentWS.xyz, bitangent, normalWS);
