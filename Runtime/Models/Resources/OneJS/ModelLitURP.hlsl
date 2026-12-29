@@ -86,6 +86,7 @@ CBUFFER_START(UnityPerMaterial)
         // A mesh model's normal map (ModelSurface.hlsl): its repeats a uv, and in _NormalFlow its
         // flow in uvs a second (xy) and 1 in z where its frame is worked out per pixel, since a mesh
         // has no tangents; 0 everywhere else, which reads the map at the base map's uvs as before.
+        // 1 in w is a loaded glTF's map, x and y in red and green whatever the project packs its own as.
         float4 _NormalMap_ST;
         float4 _NormalFlow;
         // A mesh model's leaf light (ModelLeafLight.hlsl): how far the sun wraps round it in x, how

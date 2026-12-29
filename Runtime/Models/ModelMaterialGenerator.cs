@@ -31,6 +31,7 @@ namespace OneJS.Models {
         static readonly int MetallicId = Shader.PropertyToID("_Metallic");
         static readonly int RoughnessId = Shader.PropertyToID("_Roughness");
         static readonly int NormalMapId = Shader.PropertyToID("_NormalMap");
+        static readonly int NormalFlowId = Shader.PropertyToID("_NormalFlow");
         static readonly int NormalScaleId = Shader.PropertyToID("_NormalScale");
         static readonly int OcclusionMapId = Shader.PropertyToID("_OcclusionMap");
         static readonly int OcclusionStrengthId = Shader.PropertyToID("_OcclusionStrength");
@@ -104,6 +105,7 @@ namespace OneJS.Models {
             }
             if (Assign(material, NormalMapId, gltfMaterial.NormalTexture, gltf)) {
                 material.SetFloat(NormalScaleId, gltfMaterial.NormalTexture.scale);
+                material.SetVector(NormalFlowId, new Vector4(0, 0, 0, 1));
             }
             if (Assign(material, OcclusionMapId, gltfMaterial.OcclusionTexture, gltf)) {
                 material.SetFloat(OcclusionStrengthId, gltfMaterial.OcclusionTexture.strength);
