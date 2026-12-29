@@ -5,14 +5,14 @@ metadata:
   asset: "OneJS"
   publisher: "DragonGround"
   asset-version: "3.9.25"
-  skill-version: "1.21.0"
+  skill-version: "1.22.0"
   unity: "6000.3+"
   render-pipelines: "Built-in, URP, HDRP"
   category: "tools/gui"
   asset-store-url: "https://assetstore.unity.com/packages/tools/gui/onejs-221317"
   documentation-url: "https://onejs.com/docs"
   support-url: "https://discord.gg/dwnYFte6SF"
-  last-verified: "2026-12-26"
+  last-verified: "2026-12-28"
 ---
 
 # Set Up a OneJS Project
@@ -174,6 +174,8 @@ Conventions that differ from web React and cause most first-time bugs:
 
 - Use `<Text text="..." />` or `<Label text="..." />` for display text. A raw string child such as `<View>Hello</View>` also produces a `TextElement`, but an implicit one you cannot pass props to. The defect is the missing `text` prop, not the element type.
 - Change handlers receive `e.value`, not `e.target.value`.
+- A list that can outgrow the screen is a `ListView`, which builds only the rows in view: `<ListView itemsSource={scores} fixedItemHeight={56} renderItem={(score) => <ScoreRow score={score} />} style={{ flexGrow: 1 }} />`. Do not map hundreds of items into a `ScrollView`, and do not write your own windowing.
+- Give that `ListView` a `fixedItemHeight` and wrap the row component in `memo` from `react`, so a render of the screen skips every row whose props are the same. Details: https://onejs.com/docs/components/listview
 - Import C# types with ES6 syntax, for example `import { Texture2D } from "UnityEngine"`. An esbuild plugin transforms these into `CS.*` references at build time. Prefer this over writing `CS.UnityEngine.Texture2D` by hand.
 - C# you write for the UI gets generated declarations, never hand-written ones. With the editor closed, `unity run <project> -- -nographics -executeMethod OneJS.Editor.ProjectSetup.GenerateTypings` writes `types/csharp.d.ts` from `Assembly-CSharp` (add `-typingAssemblies MyGame.Runtime` for an asmdef) and saves the choice on the runner, so the editor regenerates it on every recompile after that.
 - Style shorthands such as `padding` and `borderRadius` work and are expanded by the reconciler, even though UI Toolkit has no native shorthand for them.
