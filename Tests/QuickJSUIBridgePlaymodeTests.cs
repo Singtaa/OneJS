@@ -1186,6 +1186,169 @@ namespace OneJS.Tests {
             Assert.AreSame(inside, focus.focusedElement, "The focus trap should have returned focus inside the scope.");
         }
 
+        // Parts of controls
+        // An event goes to the nearest element that has a handle, and an element has one while JS
+        // holds a proxy of it. So what JS looked at inside a control used to swallow the control's
+        // events: a TextField with inputStyle, inputClassName or placeholder never heard Enter.
+
+        const string HoldInput = @"
+            for (let i = 0; i < control.childCount; i++) {
+                const input = control.ElementAt(i);
+                if (!input.ClassListContains('unity-text-field__input')) continue;
+                [DO];
+                return input;
+            }";
+
+        /// <summary>What onejs-elements does to a TextField for each prop, returning what stays held.</summary>
+        static string HoldFor(string prop) => prop switch {
+            "placeholder" => "control.textEdition.placeholder = 'Name'; return control.textEdition;",
+            "inputStyle" => HoldInput.Replace("[DO]", "input.style.borderTopWidth = 2"),
+            "inputClassName" => HoldInput.Replace("[DO]", "input.AddToClassList('boxed')"),
+            _ => throw new System.ArgumentException(prop),
+        };
+
+        /// <summary>Every element inside the control, as code that walks or picks through a tree holds them.</summary>
+        const string HoldEveryPart = @"
+            const parts = [];
+            (function walk(el) {
+                for (let i = 0; i < el.childCount; i++) {
+                    const part = el.ElementAt(i);
+                    parts.push(part);
+                    walk(part);
+                }
+            })(control);
+            return parts;";
+
+        [UnityTest]
+        public IEnumerator ControlParts_TextFieldHearsFocusBlurAndEnterOnce(
+            [Values("placeholder", "inputStyle", "inputClassName")] string prop, [Values] bool fastPath) {
+            if (fastPath) _bridge.CacheEventDispatchCallback();
+            var field = MakeControl("TextField", HoldFor(prop));
+            yield return null;
+            yield return AssertHearsFocusBlurAndEnterOnce(field, partHeld: true);
+        }
+
+        [UnityTest]
+        public IEnumerator ControlParts_FieldWithEveryPartHeldHearsFocusBlurAndEnterOnce(
+            [Values("TextField", "IntegerField", "Toggle", "Slider")] string type) {
+            _bridge.CacheEventDispatchCallback();
+            var control = MakeControl(type, HoldEveryPart);
+            yield return null;
+            yield return AssertHearsFocusBlurAndEnterOnce(control, partHeld: true);
+        }
+
+        [UnityTest]
+        public IEnumerator ControlParts_PlaceholderFieldHearsTheSameAfterItsPartIsCollected() {
+            _bridge.CacheEventDispatchCallback();
+            var field = MakeControl("TextField", HoldFor("placeholder"));
+            yield return null;
+            yield return AssertHearsFocusBlurAndEnterOnce(field, partHeld: true);
+
+            _bridge.Eval("globalThis.__held = null");
+            _bridge.Context.RunGC();
+            _bridge.Context.ExecutePendingJobs();
+            yield return AssertHearsFocusBlurAndEnterOnce(field, partHeld: false);
+        }
+
+        [UnityTest]
+        public IEnumerator ControlParts_AnAppsOwnHandlerOnTheInputRunsBeforeTheFields() {
+            var field = MakeControl("TextField", HoldFor("inputStyle"));
+            _bridge.Eval(@"
+                for (const type of ['focus', 'keydown'])
+                    __eventAPI.addEventListener(__held, type, (e) => {
+                        __heard.push('input ' + type + (e.target === __held.__csHandle ? '' : ' from elsewhere'));
+                    });
+            ");
+            yield return null;
+            var leaf = FocusAndFindLeaf(field);
+            yield return null;
+            Assert.AreEqual("input focus,focus,focusin", TakeHeard());
+            SendEnter(leaf);
+            StringAssert.StartsWith("input keydown,keydown", TakeHeard());
+        }
+
+        /// <summary>
+        /// A control beside a button, both linked to the root as a renderer links them. __heard lists the
+        /// events the control hears, and __held keeps what `hold` returns from being collected.
+        /// </summary>
+        VisualElement MakeControl(string type, string hold) {
+            int rootHandle = QuickJSNative.RegisterObject(_uiDocument.rootVisualElement);
+            _bridge.Eval($@"
+                var root = __csHelpers.wrapObject('UnityEngine.UIElements.VisualElement', {rootHandle});
+                globalThis.__control = new CS.UnityEngine.UIElements.{type}();
+                globalThis.__outside = new CS.UnityEngine.UIElements.Button();
+                globalThis.__heard = [];
+                for (const el of [__control, __outside]) {{
+                    root.Add(el);
+                    __eventAPI.setParent(el.__csHandle, root.__csHandle);
+                }}
+                for (const type of ['focus', 'blur', 'focusin', 'focusout', 'keydown'])
+                    __eventAPI.addEventListener(__control, type, (e) => {{
+                        __heard.push(type + (e.target === __control.__csHandle ? '' : ' from elsewhere'));
+                    }});
+                globalThis.__held = (function (control) {{ {hold} }})(__control);
+            ");
+            var made = QuickJSNative.GetObjectByHandle(int.Parse(_bridge.Eval("__control.__csHandle"))) as VisualElement;
+            Assert.IsNotNull(made, $"{type} should resolve back to C#.");
+            // See Suppression_PreventDefaultInOnKeyDown_StopsTextFieldInput
+            if (made is TextField field) field.selectAllOnFocus = false;
+            return made;
+        }
+
+        IEnumerator AssertHearsFocusBlurAndEnterOnce(VisualElement control, bool partHeld) {
+            var outside = QuickJSNative.GetObjectByHandle(int.Parse(_bridge.Eval("__outside.__csHandle"))) as VisualElement;
+            outside.Focus();
+            yield return null;
+            TakeHeard();
+
+            var leaf = FocusAndFindLeaf(control);
+            yield return null;
+            int named = QuickJSNative.GetHandleForElementOrAncestor(leaf);
+            int own = QuickJSNative.GetHandleForObject(control);
+            if (partHeld) Assert.AreNotEqual(own, named, "Setup: the bridge should name a part, not the control.");
+            else Assert.AreEqual(own, named, "Setup: with its part collected, the bridge should name the control.");
+            Assert.AreEqual("focus,focusin", TakeHeard());
+
+            outside.Focus();
+            yield return null;
+            Assert.AreEqual("blur,focusout", TakeHeard());
+
+            // Last, since a TextField may move its focus on Enter
+            control.Focus();
+            yield return null;
+            TakeHeard();
+            SendEnter(leaf);
+            Assert.AreEqual("keydown", TakeHeard().Split(',')[0]);
+            Assert.AreEqual("1", _bridge.Eval("__enters"), "Enter should reach the control once.");
+        }
+
+        /// <summary>Focuses the control and returns the element inside it that took the focus.</summary>
+        VisualElement FocusAndFindLeaf(VisualElement control) {
+            var root = _uiDocument.rootVisualElement;
+            VisualElement leaf = null;
+            EventCallback<FocusInEvent> find = e => leaf = e.target as VisualElement;
+            root.RegisterCallback(find, TrickleDown.TrickleDown);
+            control.Focus();
+            root.UnregisterCallback(find, TrickleDown.TrickleDown);
+            Assert.IsNotNull(leaf, "Setup: the control should take focus.");
+            Assert.AreNotSame(control, leaf, "Setup: focus should land on a part of the control.");
+            return leaf;
+        }
+
+        void SendEnter(VisualElement target) {
+            using (var evt = KeyDownEvent.GetPooled('\n', KeyCode.Return, EventModifiers.None)) {
+                evt.target = target;
+                _uiDocument.rootVisualElement.SendEvent(evt);
+            }
+        }
+
+        /// <summary>What the control has heard since the last call, and how many of them were keys, in __enters.</summary>
+        string TakeHeard() => _bridge.Eval(@"(() => {
+            const heard = __heard.splice(0);
+            globalThis.__enters = heard.filter((type) => type === 'keydown').length;
+            return heard.join();
+        })()");
+
         // Helper: dispatch a NavigationMove toward the next focusable element, targeting `target`.
         static void SendNavigationMove(VisualElement root, VisualElement target) {
             using (var evt = NavigationMoveEvent.GetPooled(NavigationMoveEvent.Direction.Next)) {

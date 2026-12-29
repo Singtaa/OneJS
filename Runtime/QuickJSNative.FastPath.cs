@@ -763,6 +763,7 @@ namespace OneJS {
                 NodeBridge.RemoveFromHierarchy(c);
                 return true;
             });
+            FastPath.StaticMethodByTypeName<int, int>(nodeBridgeTypeName, "ControlOf", NodeBridge.ControlOf);
 
             // Fast ctor path for hot blittable structs (Vector2/3/4, Color, Quaternion).
             RegisterFastConstructors();

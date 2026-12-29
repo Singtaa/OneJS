@@ -51,7 +51,8 @@ jobs:
   # The WebGL jslib runs only in a browser player, and its tests sit in a ~
   # folder Unity never imports, so nothing else here would ever run them. Node's
   # indirect eval scopes declarations exactly as a browser's does, which is what
-  # these check (#145: a strict bundle's onPlay never ran on WebGL).
+  # these check (#145: a strict bundle's onPlay never ran on WebGL). The
+  # bootstrap's event dispatch runs here too, on every platform's one copy of it.
   webgl-jslib:
     name: WebGL jslib (node)
     runs-on: ubuntu-latest
@@ -61,7 +62,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test "Tests/WebGL~/qjs-eval.test.mjs" "Tests/WebGL~/slweb-batches.test.mjs" "Tests/WebGL~/simpass-batches.test.mjs"
+      - run: node --test "Tests/WebGL~/event-dispatch.test.mjs" "Tests/WebGL~/qjs-eval.test.mjs" "Tests/WebGL~/slweb-batches.test.mjs" "Tests/WebGL~/simpass-batches.test.mjs"
 
   # OneJS.ExCSS.dll and its .pdb are built from Auxiliary~/ExCSS/src, which Unity
   # never imports, so nothing else here would notice a DLL nobody rebuilt after a

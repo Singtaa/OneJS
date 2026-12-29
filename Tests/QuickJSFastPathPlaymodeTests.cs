@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 using Debug = UnityEngine.Debug;
 
 namespace OneJS.Tests {
@@ -353,6 +354,65 @@ namespace OneJS.Tests {
             Assert.AreEqual("ok", result);
             LogAssert.NoUnexpectedReceived();
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator NodeBridge_ControlOf_NamesTheControlAPartBelongsTo() {
+            var scroll = new ScrollView();
+            var content = new VisualElement();
+            scroll.Add(content);
+            int scrollHandle = QuickJSNative.RegisterObject(scroll);
+            Assert.AreEqual(scrollHandle, ControlOf(scroll.contentViewport), "A ScrollView's viewport is its part.");
+            Assert.AreEqual(scrollHandle, ControlOf(scroll.contentContainer), "So is its content box.");
+            Assert.AreEqual(scrollHandle, ControlOf(scroll.verticalScroller.slider), "So is all of its scroller.");
+            Assert.AreEqual(0, ControlOf(content), "What an app put into the box is not.");
+
+            var foldout = new Foldout();
+            var folded = new VisualElement();
+            foldout.Add(folded);
+            int foldoutHandle = QuickJSNative.RegisterObject(foldout);
+            Assert.AreEqual(foldoutHandle, ControlOf(foldout.Q<Toggle>()), "A Foldout's header is its part.");
+            Assert.AreEqual(0, ControlOf(folded), "What an app folded away is not.");
+
+            var multiline = new TextField { multiline = true };
+            int multilineHandle = QuickJSNative.RegisterObject(multiline);
+            Assert.AreEqual(multilineHandle, ControlOf(InnerText(multiline)),
+                "A field's text is its part, though a multiline field keeps it in a ScrollView.");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator NodeBridge_ControlOf_PassesOverAControlJsDoesNotHold() {
+            var slider = new Slider { showInputField = true };
+            var inner = slider.Q<TextField>();
+            Assert.IsNotNull(inner, "Setup: the Slider should have an input field.");
+            int sliderHandle = QuickJSNative.RegisterObject(slider);
+            Assert.AreEqual(sliderHandle, ControlOf(InnerText(inner)), "JS does not know the inner field, so it is the Slider.");
+            int innerHandle = QuickJSNative.RegisterObject(inner);
+            Assert.AreEqual(innerHandle, ControlOf(InnerText(inner)), "Once it does, the nearest one is the inner field.");
+            Assert.AreEqual(sliderHandle, ControlOf(inner), "And the inner field is a part of the Slider.");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator NodeBridge_ControlOf_IsZeroOutsideAControl() {
+            var parent = new VisualElement();
+            var child = new VisualElement();
+            parent.Add(child);
+            QuickJSNative.RegisterObject(parent);
+            Assert.AreEqual(0, ControlOf(child), "A plain element makes nothing for itself, so nothing is its part.");
+            Assert.AreEqual(0, ControlOf(parent), "An element with no parent is no part.");
+            Assert.AreEqual("0", _ctx.Eval("CS.OneJS.NodeBridge.ControlOf(999999)"), "Nor is a handle that is gone.");
+            LogAssert.NoUnexpectedReceived();
+            yield return null;
+        }
+
+        static int ControlOf(VisualElement el) => NodeBridge.ControlOf(QuickJSNative.RegisterObject(el));
+
+        static TextElement InnerText(TextField field) {
+            var text = field.Q<TextElement>(className: "unity-text-element--inner-input-field-component");
+            Assert.IsNotNull(text, "Setup: the TextField's inner text element should be found by its USS class.");
+            return text;
         }
 
         // StyleBridge Tests

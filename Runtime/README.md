@@ -93,7 +93,7 @@ For WebGL details, see `../Plugins/WebGL/README.md`; for the native libraries, `
 | `SL/SLProgramBridge.cs` | Shader language programs: finds the shader generated from a program, or hands a WebGL page its WGSL and GLSL; uniforms and textures by slot; `PendingCompiles`, the page programs not yet drawn once |
 | `SL/SLShaderRegistry.cs` | Every generated shader by program hash, as the Resources asset a native build writes so the player packs them |
 | `SL/SLWeb.cs` | Compiled programs in a WebGL player, through `Plugins/WebGL/OneJSSLWeb.jslib`; `Describe()` is the startup handle check |
-| `NodeBridge.cs` | Zero-alloc tree wiring (Add/Insert/RemoveFromHierarchy) by element handle. Add/Insert log an error on an unresolvable handle; detach stays a tolerant no-op |
+| `NodeBridge.cs` | Zero-alloc tree wiring (Add/Insert/RemoveFromHierarchy) by element handle. Add/Insert log an error on an unresolvable handle; detach stays a tolerant no-op. `ControlOf` names the control an element is a part of, for event dispatch |
 | `GPU/GPUBridge.cs` | Compute shader API for JavaScript (see `GPU/README.md`) |
 | `GPU/ComputeShaderProvider.cs` | MonoBehaviour for registering shaders via inspector |
 | `GPU/FrostedGlassElement.cs` | `<FrostedGlass>`: a VisualElement showing the blurred scene behind it, with `blur` and `tint` |
@@ -1150,6 +1150,13 @@ JS-only. Pointerdown and navigation move also change focus in `PostDispatch`,
 which ignores propagation, so a prevented one is handed to
 `FocusController.IgnoreEvent` as well. Each focus change reaches JS as `focus`/`blur`
 (not bubbled) and then `focusin`/`focusout` (bubbled), as in the DOM.
+
+The bridge sends an event to the nearest element that has a handle. That can be a
+part of a control (a TextField's inner text, a Slider's dragger), since looking at an
+element from JS gives it one. `__dispatchEvent` runs the part's own handlers and then
+goes on with the control as the target (`NodeBridge.ControlOf`), so a control hears
+the same events whether or not JS has looked inside it. `focus` and `blur` pass from a
+part to its control too; enter and leave do not, since the control gets its own.
 
 ### Scheduling
 ```javascript

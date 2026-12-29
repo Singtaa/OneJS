@@ -51,6 +51,35 @@ namespace OneJS {
         }
 
         /// <summary>
+        /// The handle of the nearest control the element is a part of, or 0. A part is what
+        /// the control made for itself: anything inside a field (a TextField's inner text, a
+        /// Slider's dragger), and whatever sits outside the content box of a control that has
+        /// one (a ScrollView's scrollers, a Foldout's header). What an app put into a content
+        /// box is nobody's part. A control JS holds no handle for is passed over.
+        /// </summary>
+        public static int ControlOf(int handle) {
+            if (QuickJSNative.GetObjectByHandle(handle) is not VisualElement el) return 0;
+            bool isContent = false;
+            for (var a = el.hierarchy.parent; a != null; a = a.hierarchy.parent) {
+                // Itself for an element whose children are its content, null for a ListView
+                var box = a.contentContainer;
+                if (box != null && box != a && box.Contains(el)) isContent = true;
+                // A multiline TextField keeps its text in a ScrollView, so a field claims content too
+                if (!IsField(a) && (box == a || isContent)) continue;
+                int control = QuickJSNative.GetHandleForObject(a);
+                if (control != 0) return control;
+            }
+            return 0;
+        }
+
+        static bool IsField(VisualElement el) {
+            for (var t = el.GetType(); t != typeof(VisualElement); t = t.BaseType) {
+                if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(BaseField<>)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Resolve a handle to a VisualElement, reporting why it failed. Nothing is
         /// allocated on the success path: the message is only built on failure.
         /// </summary>

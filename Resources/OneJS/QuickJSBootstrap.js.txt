@@ -1336,6 +1336,14 @@ const __nonBubblingEvents = new Set([
 ]);
 
 /**
+ * The events above that a part of a control still passes to the control: focus
+ * lands on a TextField's inner text, and it is the field that gained it. The
+ * others reach the control by themselves, so passing them on would run its
+ * handlers twice.
+ */
+const __controlEvents = new Set(["focus", "blur"]);
+
+/**
  * Called from C# when an event fires.
  * Dispatches to registered JS handlers, then bubbles up the parent chain.
  *
@@ -1345,12 +1353,27 @@ const __nonBubblingEvents = new Set([
  * - stopPropagation() halts the bubble walk
  * - Non-bubbling events (enter/leave, focus/blur, geometry) only fire on target;
  *   focusin/focusout are the bubbling counterparts of focus/blur
+ *
+ * An element inside a control counts as that control. The bridge names the
+ * nearest element with a handle, and a part of a control gets one as soon as JS
+ * looks at it (a TextField's `textEdition`, a `panel.Pick`), until its proxy is
+ * collected. So the target may be a part: its own handlers run, and then the
+ * control is the target, as it is when the part has no handle.
  */
 // Shared by every synthetic event rather than closed over per dispatch. They
 // only ever touch `this`, so one copy does for all of them, and creating two
 // closures per pointermove was pure waste on an engine with no JIT to sink it.
 function __eventPreventDefault() { this.defaultPrevented = true; }
 function __eventStopPropagation() { this.propagationStopped = true; }
+
+/**
+ * The handle of the control an element is a part of, or 0. Asked only for a
+ * target with no parent link (a renderer links every element it places), and
+ * never kept: either handle can be released and given to another object.
+ */
+function __controlOf(handle) {
+    return __cs.invoke("OneJS.NodeBridge", "ControlOf", 1, 1, 0, [handle]);
+}
 
 /**
  * The bounds of the element a handler is running on, for localX and localY.
@@ -1420,13 +1443,18 @@ globalThis.__dispatchEvent = function(elementHandle, eventType, eventData) {
     // closures before finding out nobody wanted any of it. Nothing observes the
     // event until a handler runs, so nothing needs it to exist until then.
     let event = null;
+    const bubbles = !__nonBubblingEvents.has(eventType);
+    let target = elementHandle;
+    let currentHandle = elementHandle;
 
-    // Dispatch to target element
-    const targetHandlers = __eventHandlers.get(elementHandle);
-    if (targetHandlers) {
-        const callbacks = targetHandlers.get(eventType);
+    while (currentHandle > 0) {
+        const handlers = __eventHandlers.get(currentHandle);
+        const callbacks = handlers ? handlers.get(eventType) : undefined;
         if (callbacks && callbacks.size > 0) {
-            event = __makeSyntheticEvent(eventType, elementHandle, eventData);
+            if (event === null) event = __makeSyntheticEvent(eventType, target, eventData);
+            // Assigned here rather than once per ancestor: only a handler can
+            // read it, so an ancestor with none does not need it set.
+            event.currentTarget = currentHandle;
             for (const cb of callbacks) {
                 try {
                     cb(event);
@@ -1434,37 +1462,20 @@ globalThis.__dispatchEvent = function(elementHandle, eventType, eventData) {
                     console.error("Event handler error:", e);
                 }
             }
+            if (event.propagationStopped) break;
         }
-    }
 
-    // Bubble phase: walk up the parent chain
-    if ((event === null || !event.propagationStopped) && !__nonBubblingEvents.has(eventType)) {
-        let currentHandle = __parentMap.get(elementHandle);
-        while (currentHandle != null && currentHandle > 0) {
-            const parentHandlers = __eventHandlers.get(currentHandle);
-            if (parentHandlers) {
-                const callbacks = parentHandlers.get(eventType);
-                if (callbacks && callbacks.size > 0) {
-                    if (event === null) {
-                        event = __makeSyntheticEvent(eventType, elementHandle, eventData);
-                    }
-                    // Assigned here rather than once per ancestor: only a
-                    // handler can read it, so an ancestor with none does not
-                    // need it set.
-                    event.currentTarget = currentHandle;
-                    for (const cb of callbacks) {
-                        try {
-                            cb(event);
-                        } catch (e) {
-                            console.error("Event handler error:", e);
-                        }
-                    }
-                    if (event.propagationStopped) break;
-                }
+        let next = __parentMap.get(currentHandle);
+        if (next === undefined && currentHandle === target && (bubbles || __controlEvents.has(eventType))) {
+            next = __controlOf(currentHandle);
+            if (next > 0) {
+                target = next;
+                if (event !== null) event.target = next;
             }
-
-            currentHandle = __parentMap.get(currentHandle);
+        } else if (!bubbles) {
+            break;
         }
+        currentHandle = next;
     }
 
     // Return suppression flags so the C# bridge can mirror them onto the native event.
