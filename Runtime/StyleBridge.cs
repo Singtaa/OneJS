@@ -362,8 +362,11 @@ namespace OneJS {
             length = default;
             return false;
         }
-        static StyleEnum<T> AsEnum<T>(object v) where T : struct, IConvertible =>
-            v == null ? StyleKeyword.Null : (StyleEnum<T>)QuickJSNative.ConvertToTargetType(v, typeof(StyleEnum<T>));
+        static StyleEnum<T> AsEnum<T>(object v) where T : struct, IConvertible {
+            if (v == null) return StyleKeyword.Null;
+            if (v is string name && QuickJSNative.TryParseEnum(typeof(T), name, out var known)) return (T)known;
+            return (StyleEnum<T>)QuickJSNative.ConvertToTargetType(v, typeof(StyleEnum<T>));
+        }
 
         // A font a game loaded (FontAsset, Font or FontDefinition). A family's
         // name, as on the web, is not one: no font is installed by name here.

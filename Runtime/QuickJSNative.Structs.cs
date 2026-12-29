@@ -1093,15 +1093,24 @@ namespace OneJS {
                    t == typeof(sbyte) || t == typeof(decimal);
         }
 
+        // Each spelling asked for, to its value, or to null for a name the enum does not have. An app
+        // writes a few dozen; the limit is for one that makes names up as it runs.
+        static readonly ConcurrentDictionary<(Type, string), object> _enumNames = new();
+        internal const int EnumNamesKept = 4096;
+
         /// <summary>
         /// An enum's value from its C# name or its CSS spelling ("FlexStart", "flex-start"), in any case.
-        /// False for a name it does not have. Never throws: styles go through here on every render,
-        /// and a caught exception costs far more than the parse.
+        /// False for a name it does not have. Never throws, and parses a spelling once: styles go through
+        /// here for every new element, and a caught exception costs far more than the parse.
         /// </summary>
         internal static bool TryParseEnum(Type enumType, string name, out object value) {
-            if (Enum.TryParse(enumType, name, ignoreCase: true, out value)) return true;
-            var pascalCase = ConvertToPascalCase(name);
-            return pascalCase != name && Enum.TryParse(enumType, pascalCase, ignoreCase: true, out value);
+            if (_enumNames.TryGetValue((enumType, name), out value)) return value != null;
+            if (!Enum.TryParse(enumType, name, ignoreCase: true, out value)) {
+                var pascalCase = ConvertToPascalCase(name);
+                if (pascalCase == name || !Enum.TryParse(enumType, pascalCase, ignoreCase: true, out value)) value = null;
+            }
+            if (_enumNames.Count < EnumNamesKept) _enumNames[(enumType, name)] = value;
+            return value != null;
         }
 
         /// <summary>
