@@ -2057,10 +2057,14 @@ if (__nativeRequestAnimationFrame) {
     // exactly as it did. A trackpad now moves the same distance per gesture as
     // a wheel covering the same distance.
     //
-    // Line and page events pass through untouched. They are notch-shaped by
-    // definition (Firefox reports a wheel notch as three lines), and putting
-    // them through the accumulator would need two notches of scrolling to move
-    // anything, which would be a worse bug than the one this fixes.
+    // Line and page events are turned into pixels first, so a notch covers the
+    // same distance in every browser.
+    //
+    // A ScrollView at its default size takes only the travel from this, not the
+    // step below: OneJS.WheelScroll scrolls it by the notches times their
+    // pixels plus what ReportPage says is owed, one page pixel for one, and
+    // glides a wheel. The step is for a view given its own size, for onWheel
+    // and for a game reading Input.mouseScrollDelta.
     //
     // What a gesture costs is fixed per event, three ticks of the ScrollView's
     // mouseWheelScrollSize, so the only lever here is how many events a gesture
@@ -2094,9 +2098,9 @@ if (__nativeRequestAnimationFrame) {
     //
     // KNOWN LIMITATION: this runs on every WebGL build, including one on the
     // Input System, where the magnitude it is compensating for was never lost.
-    // There it makes a trackpad step at a notch when it could have glided. It
-    // is not gated because the handler is not visible from here, and because
-    // that path is unusable untuned anyway. Gate it if that changes.
+    // There a view given its own size steps at a notch when it could move by
+    // the pixel. It is not gated because the handler is not visible from here,
+    // and because that path is unusable untuned anyway. Gate it if that changes.
 
     /**
      * How much travel earns one emitted event, in pixels, and the only knob
@@ -2112,7 +2116,7 @@ if (__nativeRequestAnimationFrame) {
      * events are consumed by whatever frame they land in, and Unity sums them,
      * so the panel advances once per frame by 0.54 x the travel that frame saw.
      * The notch does not divide that jump up. All it decides is whether a frame
-     * emits at all: travel below one notch emits nothing and carries, so the
+     * emits at all: travel inside a notch already sent emits nothing, so the
      * panel freezes and then lurches a whole notch at once.
      *
      * That is the steppiness, and it is why the notch has to sit UNDER the
@@ -2144,24 +2148,41 @@ if (__nativeRequestAnimationFrame) {
     if (typeof globalThis.__ojWheelNotch !== "number") globalThis.__ojWheelNotch = 4;
     let __wheelCarriedX = 0;
     let __wheelCarriedY = 0;
+    // Travel minus the notches sent, mostly below zero and never reset: C# scrolls a ScrollView by how it changes
+    // on top of the notches (WheelScroll.ReportPage), so the content moves exactly as far as the page would have.
+    let __wheelOwedX = 0;
+    let __wheelOwedY = 0;
+    let __wheelLast = 0;
     let __wheelNormaliser = null;
 
     // Each axis carries its own travel, at the same notch, so a sideways
     // gesture scrolls as the same gesture made vertically does, and a diagonal
     // one moves each axis as if it were alone. Unity scales both axes alike.
     //
-    // An event with nothing on an axis leaves that axis's carry alone: a
-    // trackpad moving one way sends zeros on the other, and a zero is not a
-    // reversal. A reversal starts over rather than spending credit built up in
-    // the other direction, which would swallow the first notch back.
-    function __wheelCarry(carried, delta) {
-        if (delta === 0) return carried;
-        return ((carried > 0) !== (delta > 0) ? 0 : carried) + delta;
+    // A notch goes out as soon as there is travel it covers, not once it has
+    // been earned: a gesture of 2 px used to send nothing at all, so nothing in
+    // the game could know of it. The carry is what the notches sent still leave
+    // over, or how far they are ahead, always less than one notch. A reversal
+    // needs no case of its own, since travel back past a notch sends one back.
+    function __wheelStep(carried, delta, notch) {
+        // The margin is for sums of fractions, which land beside zero.
+        return carried * Math.sign(delta) > 0.001 ? Math.sign(delta) * notch : 0;
     }
 
-    /** One notch off an axis's carry, signed, or 0 while it holds less than one. */
-    function __wheelStep(carried, notch) {
-        return Math.abs(carried) >= notch ? (carried > 0 ? notch : -notch) : 0;
+    /** A pause this long starts a new gesture, whose first travel is sent at once. */
+    const __wheelPauseMs = 100;
+
+    /**
+     * Whether a wheel's notch sent this, which C# glides, or a trackpad, which it does not. A guess, since no
+     * browser says: getting it wrong changes how the travel is spread over a few frames and never how far it goes.
+     *
+     * A notch is 120 in the old wheelDelta, except on a Mac, whose wheels count lines in 1/65536ths of 40 px
+     * (4.000244 px for a slow notch) while its trackpads send whole pixels.
+     */
+    function __wheelNotched(e, delta, legacy) {
+        if (e.deltaMode !== 0 || (legacy !== 0 && legacy % 120 === 0)) return true;
+        const line = delta * 65536 / 40;
+        return delta % 1 !== 0 && Math.abs(line - Math.round(line)) < 1e-6;
     }
 
     // On `document`, not bare, and this is the whole reason the first build of
@@ -2181,12 +2202,22 @@ if (__nativeRequestAnimationFrame) {
 
     if (typeof document !== "undefined" && typeof WheelEvent !== "undefined" && __wheelNormaliser === null) {
         __wheelNormaliser = function(e) {
-            // Only over a canvas, and only pixel deltas. A OneJS build can sit
-            // in somebody's page beside ordinary content, and swallowing every
-            // wheel event on that page would stop it scrolling at all.
-            if (e.__ojNormalised || e.deltaMode !== 0) return;
+            // Only over a canvas. A OneJS build can sit in somebody's page
+            // beside ordinary content, and swallowing every wheel event on
+            // that page would stop it scrolling at all.
+            if (e.__ojNormalised) return;
             const canvas = e.target;
             if (!canvas || canvas.tagName !== "CANVAS") return;
+
+            // The deltas before deltaMode, because Firefox gives pixels to code
+            // that reads them first and lines to code that asks for the mode.
+            let deltaX = e.deltaX;
+            let deltaY = e.deltaY;
+            if (e.deltaMode !== 0) {
+                const unit = e.deltaMode === 1 ? 40 : canvas.clientHeight || 800;
+                deltaX *= unit;
+                deltaY *= unit;
+            }
 
             e.preventDefault();
             // Capture phase on an ancestor, because at the target itself
@@ -2194,8 +2225,13 @@ if (__nativeRequestAnimationFrame) {
             // and Unity's was registered first.
             e.stopImmediatePropagation();
 
-            __wheelCarriedX = __wheelCarry(__wheelCarriedX, e.deltaX);
-            __wheelCarriedY = __wheelCarry(__wheelCarriedY, e.deltaY);
+            const now = performance.now();
+            if (now - __wheelLast > __wheelPauseMs) __wheelCarriedX = __wheelCarriedY = 0;
+            __wheelLast = now;
+            __wheelCarriedX += deltaX;
+            __wheelCarriedY += deltaY;
+            __wheelOwedX += deltaX;
+            __wheelOwedY += deltaY;
 
             // Read now, not captured at install: a runtime change should take
             // effect on the next gesture. Guarded, because a page can set this
@@ -2206,11 +2242,13 @@ if (__nativeRequestAnimationFrame) {
             // A notch on both axes goes out as one diagonal event, as the
             // browser sent it.
             for (;;) {
-                const stepX = __wheelStep(__wheelCarriedX, notch);
-                const stepY = __wheelStep(__wheelCarriedY, notch);
+                const stepX = __wheelStep(__wheelCarriedX, deltaX, notch);
+                const stepY = __wheelStep(__wheelCarriedY, deltaY, notch);
                 if (stepX === 0 && stepY === 0) break;
                 __wheelCarriedX -= stepX;
                 __wheelCarriedY -= stepY;
+                __wheelOwedX -= stepX;
+                __wheelOwedY -= stepY;
                 const out = new WheelEvent("wheel", {
                     deltaX: stepX, deltaY: stepY, deltaMode: 0,
                     bubbles: true, cancelable: true,
@@ -2219,6 +2257,13 @@ if (__nativeRequestAnimationFrame) {
                 out.__ojNormalised = true;
                 canvas.dispatchEvent(out);
             }
+
+            // Unity reads all of this in its next frame, so the order does not matter.
+            const mainlyX = Math.abs(deltaX) > Math.abs(deltaY);
+            const width = canvas.getBoundingClientRect().width;
+            callStatic("OneJS.WheelScroll", "ReportPage", __wheelOwedX, __wheelOwedY, notch,
+                width > 0 ? canvas.width / width : 1,
+                __wheelNotched(e, mainlyX ? deltaX : deltaY, mainlyX ? e.wheelDeltaX : e.wheelDeltaY));
         };
         document.addEventListener("wheel", __wheelNormaliser, { capture: true, passive: false });
     }

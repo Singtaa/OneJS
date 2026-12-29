@@ -11,7 +11,7 @@ Tests/
 ├── BuildValidation/             # Standalone player build test (see its README)
 ├── Fixtures/                    # PanelHost, text fixtures in Resources/, CustomElement~ React fixture (see its README)
 ├── Models/                      # Actor rendering, animation, and generic GLB fixtures
-├── WebGL~/                      # node tests for the jslibs: node --test "Tests/WebGL~/qjs-eval.test.mjs" "Tests/WebGL~/slweb-batches.test.mjs" "Tests/WebGL~/simpass-batches.test.mjs"
+├── WebGL~/                      # node tests for the jslibs: node --test "Tests/WebGL~/qjs-eval.test.mjs" "Tests/WebGL~/slweb-batches.test.mjs" "Tests/WebGL~/simpass-batches.test.mjs" "Tests/WebGL~/wheel.test.mjs"
 └── Resources/TestShaders/       # SimpleCompute.compute for the GPU tests
 ```
 
@@ -40,6 +40,8 @@ PlayMode (`Tests/*.cs`):
 | `PerContextResourcePlaymodeTests.cs` | One context's teardown disposes only the particles, physics worlds, shader effects and fx textures it made; another JSRunner's keep running |
 | `SubsystemTeardownPlaymodeTests.cs` | The same for Audio (clips and playing voices), GPU (buffers and render textures), SL programs and Input (maps, actions and watches); the last context also takes the voice pool |
 | `QuickJSUIBridgePlaymodeTests.cs` | Event delegation, scheduling, Promises |
+| `WheelScrollPlaymodeTests.cs` | ScrollViews and a ListView under a wheel and a trackpad: pixels moved at two panel scales, a notch's glide, `scrollTo` and the scrollbar winning over it, nested and sideways views, a view with its own `mouseWheelScrollSize` |
+| `WheelReaderTests.cs` | A wheel told from a trackpad by the ticks Unity reports, and what a tick is worth, on a Mac and elsewhere |
 | `QuickJSSchedulerTests.cs` | Bounded scheduler passes and the WebGL timer teardown contract |
 | `QuickJSBootstrapScopeTests.cs` | Global-scope contract: install-if-missing polyfills, IIFE non-leakage (WebGL host-page safety) |
 | `QuickJSStabilityTests.cs` | Handle and task queue monitoring, buffer overflow detection |

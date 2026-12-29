@@ -38,6 +38,8 @@ For WebGL details, see `../Plugins/WebGL/README.md`; for the native libraries, `
 | `Fonts.cs` | A dynamic SDF font asset from a .ttf or .otf file's bytes (written once to the temporary cache, since Unity reads a font only from a path); `Release` empties its atlas without destroying it, since a font destroyed the frame it drew new glyphs throws from the next text update; `DefinitionOf` for a style's font |
 | `WebSocketBridge.cs` | WebSocket on native platforms (`ClientWebSocket` on background threads, events drained per context in `Tick`); WebGL uses the browser's |
 | `PerElementEventSupport.cs` | Per-element C# handlers for events that never pass the root (captured pointer events, `GeometryChangedEvent`) and for ones registered only where JS listens (mouse, input, transition) |
+| `WheelScroll.cs` | Scrolls every ScrollView (ListView's and TreeView's too) as a browser does: a trackpad 1:1, a wheel notch a 100 px glide. A view with its own `mouseWheelScrollSize` scrolls as Unity does, and `WheelScroll.Enabled = false` turns it off for all |
+| `WheelReader.cs` | What Unity's scroll ticks mean in pixels on each platform, and whether a wheel or a trackpad sent them |
 | `PointerEvents.cs` | `MoveEventsEnabled`: whether pointermove reaches JS at all (off saves ~0.6KB/frame when polling) |
 | `FileSystem.cs` | File system access for runtime loading (readTextFile, writeTextFile, etc.) |
 | `AssetLoader.cs` | Async resource loading (loadResourceAsync) wrapping Resources.LoadAsync |

@@ -1,3 +1,7 @@
+# Unreleased
+
+- ScrollView, ListView and TreeView scroll as in a browser, by trackpad and by wheel
+
 # [2026-12-26] v3.9.25
 
 Player builds now minify your app's JavaScript, and a new switch, Precompile Styles, prepares an app's styles during the build so it starts sooner. Both need onejs-unity 0.11.4: new apps have it, and `npm update onejs-unity` brings it to an app on 0.11.

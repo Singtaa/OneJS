@@ -49,7 +49,6 @@ function App() {
 
     return (
         <ScrollView
-            mouseWheelScrollSize={6}
             style={{
                 flexGrow: 1,
                 backgroundColor: "rgba(35, 35, 35, 1)"
@@ -153,7 +152,6 @@ function App() {
                 {/* ScrollView Section */}
                 <Section title="ScrollView (nested)">
                     <ScrollView
-                        mouseWheelScrollSize={6}
                         style={{
                             height: 120,
                             backgroundColor: "rgba(45, 45, 45, 1)",

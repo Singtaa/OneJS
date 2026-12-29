@@ -145,10 +145,12 @@ namespace OneJS {
             return null;
         }
 
+        static ulong DispatchId(EventBase e) => s_eventId != null ? s_eventId(e) : (ulong)e.timestamp;
+
         // True the first time a handler sees this dispatch, false when another
         // handler (root TrickleDown or per-element) already dispatched it to JS.
         static bool IsNewDispatch(ref ulong lastId, EventBase e) {
-            ulong id = s_eventId != null ? s_eventId(e) : (ulong)e.timestamp;
+            ulong id = DispatchId(e);
             if (id == lastId) return false;
             lastId = id;
             return true;
@@ -769,6 +771,7 @@ namespace OneJS {
         // fires (wheel has no per-element/capture handler), so no eventId dedup is needed.
         // WheelEvent.delta is a Vector3; the z component is unused.
         void OnWheel(WheelEvent e) {
+            if (!WheelScroll.Receive(e, _root, DispatchId(e))) return;
             int flags = _eventDispatchHandle >= 0
                 ? DispatchEventFast(EVT_WHEEL, FindElementHandle(e.target), e.delta.x, e.delta.y, 0, 0)
                 : DispatchWheelEvent("wheel", e.target, e.delta);

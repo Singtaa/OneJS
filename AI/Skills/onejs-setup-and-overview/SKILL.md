@@ -5,14 +5,14 @@ metadata:
   asset: "OneJS"
   publisher: "DragonGround"
   asset-version: "3.9.25"
-  skill-version: "1.21.0"
+  skill-version: "1.22.0"
   unity: "6000.3+"
   render-pipelines: "Built-in, URP, HDRP"
   category: "tools/gui"
   asset-store-url: "https://assetstore.unity.com/packages/tools/gui/onejs-221317"
   documentation-url: "https://onejs.com/docs"
   support-url: "https://discord.gg/dwnYFte6SF"
-  last-verified: "2026-12-26"
+  last-verified: "2026-12-28"
 ---
 
 # Set Up a OneJS Project
@@ -179,6 +179,9 @@ Conventions that differ from web React and cause most first-time bugs:
 - Style shorthands such as `padding` and `borderRadius` work and are expanded by the reconciler, even though UI Toolkit has no native shorthand for them.
 - Module-level code runs in edit-mode preview as well as Play mode. Guard play-only logic with the `__isPlaying` global, or put it in the exported `onPlay()` and `onStop()` lifecycle functions. Play-mode singletons are null during preview.
 - Hot reload runs the new bundle in a fresh JavaScript context, after `useEffect` cleanups. Components keep their `useState`, `useReducer` and `useRef` values when their hooks and place in the tree are unchanged; module-level variables and stores start fresh.
+- Anything that scrolls goes in a `<ScrollView>` or, for a long list, a `<ListView>`; do not move content yourself from `onWheel`. After OneJS 3.9.25 they scroll as a browser does, by trackpad and by wheel, on every platform.
+- Leave `mouseWheelScrollSize` unset. Any value but the default brings back UI Toolkit's fixed step, which is a different distance on each platform.
+- `onWheel`'s `deltaY` is not in pixels: a wheel notch is 3 on Windows, 75 on the web and varies on a Mac. Use it to zoom or to switch items by its sign.
 
 ### Workflow: Write a shader as a `.sl` file
 
