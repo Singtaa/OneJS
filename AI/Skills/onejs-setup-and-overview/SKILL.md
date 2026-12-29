@@ -5,7 +5,7 @@ metadata:
   asset: "OneJS"
   publisher: "DragonGround"
   asset-version: "3.9.25"
-  skill-version: "1.22.0"
+  skill-version: "1.23.0"
   unity: "6000.3+"
   render-pipelines: "Built-in, URP, HDRP"
   category: "tools/gui"
@@ -170,10 +170,55 @@ render(<MainMenu />, __root)
 
 **Expected result.** The Game view shows the component. Editing and saving updates it without entering Play mode.
 
+**Use a finished part before you draw your own.** `onejs-ui` is in a scaffolded app's `package.json` (in an older app, run `npm install onejs-ui@latest` in `~/`; the parts below need 0.0.7 or newer). It has the parts a game's UI needs, with hover, press, disabled and focus states and gamepad support. They need no theme pack: with `"dark"` or `"light"` they are drawn flat in its colors.
+
+| For | Parts in `onejs-ui` |
+|---|---|
+| Tabs | `Tabs` (`side="side"` for a column) |
+| Scrolling | `ScrollArea` |
+| Settings | `SettingRow`, `Range` (a slider), `Toggle`, `Check`, `Pick`, `Choice`, `Stepper`, `Field`, `KeyBind`, `Select` |
+| Buttons | `KitButton`, `IconButton` |
+| Frames | `Window`, `Panel` |
+| Dialogs | `Popup`, `Confirm`, `Menu` |
+| Lists and messages | `ListRow`, `Table`, `TaskList`, `Notices`, `Tooltip` |
+| Game | `ItemGrid`, `ItemSlot`, `Bar`, `UnitFrame`, `ActionBar`, `Shop`, `Dialogue` (what a character says), `Currency` |
+| Words and signs | `Say`, `Icon` |
+
+```tsx
+import { useState } from "react"
+import { render } from "onejs-react"
+import { GameScreen, Range, Say, ScrollArea, SettingRow, Tabs, ThemeProvider, View, Window } from "onejs-ui"
+
+function Settings() {
+    const [page, setPage] = useState("sound")
+    const [music, setMusic] = useState(70)
+    return (
+        <Window title="Settings" width={560} height={420}>
+            <Tabs value={page} onChange={setPage} items={[{ value: "sound", label: "Sound" }, { value: "help", label: "Help", icon: "info" }]} />
+            <View style={{ height: 12 }} />
+            <ScrollArea>
+                {page === "sound"
+                    ? <SettingRow label="Music"><Range value={music} onChange={setMusic} /></SettingRow>
+                    : <Say>Press Escape to pause.</Say>}
+            </ScrollArea>
+        </Window>
+    )
+}
+
+render(<ThemeProvider theme="dark"><GameScreen fit><Settings /></GameScreen></ThemeProvider>, __root)
+```
+
+- Keep `ThemeProvider` and `GameScreen` around the whole UI. Without `GameScreen`, `Window`, `ScrollArea`, item slots, `ActionBar` and `Stat` stop with an error, and `Popup` and `Confirm` draw nothing.
+- These parts pass the new value itself to `onChange`, not an event, and `Say` takes its words as children.
+- OneJS's finished themes draw the same parts, tabs, sliders and panels included, in their own art. They are a download for owners of OneJS on the Asset Store: follow https://onejs.com/themes/agents, which asks the person for their invoice number.
+- If you do draw your own tabs, choose one of two looks. **Joined to the panel**: the open tab has the panel's color and no bottom edge, and it covers the panel's top line, so the panel opens into it. Later siblings paint on top, so put the tab row after the panel in a `flexDirection: "column-reverse"` parent and overlap them by the line's width. **A row of its own**: every tab is whole, with a clear gap above the panel. Never let the panel cut through a button's frame. In both, center the icon and the words in the part of the tab that shows.
+
+The parts and their props: https://onejs.com/docs/onejs-ui/game-parts
+
 Conventions that differ from web React and cause most first-time bugs:
 
 - Use `<Text text="..." />` or `<Label text="..." />` for display text. A raw string child such as `<View>Hello</View>` also produces a `TextElement`, but an implicit one you cannot pass props to. The defect is the missing `text` prop, not the element type.
-- Change handlers receive `e.value`, not `e.target.value`.
+- Change handlers of `onejs-react` components receive `e.value`, not `e.target.value`.
 - A list that can outgrow the screen is a `ListView`, which builds only the rows in view: `<ListView itemsSource={scores} fixedItemHeight={56} renderItem={(score) => <ScoreRow score={score} />} style={{ flexGrow: 1 }} />`. Do not map hundreds of items into a `ScrollView`, and do not write your own windowing.
 - Give that `ListView` a `fixedItemHeight` and wrap the row component in `memo` from `react`, so a render of the screen skips every row whose props are the same. Details: https://onejs.com/docs/components/listview
 - Import C# types with ES6 syntax, for example `import { Texture2D } from "UnityEngine"`. An esbuild plugin transforms these into `CS.*` references at build time. Prefer this over writing `CS.UnityEngine.Texture2D` by hand.
