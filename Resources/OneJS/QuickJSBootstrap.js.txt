@@ -1172,17 +1172,19 @@ function __newCsPathProxy(path, typeName) {
     });
 }
 
-if (typeof globalThis.CS === "undefined") {
-    globalThis.CS = new Proxy({}, {
-        get(target, prop) {
-            if (typeof prop === "symbol") return undefined;
-            if (prop === "toString") {
-                return function () { return "[CSRoot]"; };
-            }
-            return __createCsPathProxy([String(prop)]);
+// Set by every bootstrap, never kept from an earlier one: on WebGL a context
+// that takes the page realm after another runs this bootstrap again there, and
+// a kept root would wrap what the new context gets in the old bootstrap's
+// proxies, counted by a context already disposed and never given back.
+globalThis.CS = new Proxy({}, {
+    get(target, prop) {
+        if (typeof prop === "symbol") return undefined;
+        if (prop === "toString") {
+            return function () { return "[CSRoot]"; };
         }
-    });
-}
+        return __createCsPathProxy([String(prop)]);
+    }
+});
 
 // Events
 // Event handler registry: maps elementHandle -> { eventType -> Set<callback> }
