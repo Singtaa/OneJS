@@ -1100,6 +1100,9 @@ function releaseObject(obj) {
 ```
 
 The mark belongs to the proxy, not to the handle number. While another context holds the object, its handle number stays the same, so getting it again after a release gives a new proxy for that number, which holds a reference of its own.
+
+A proxy's finalizer runs as a job after its `WeakRef` has emptied, so a get in between can make a newer proxy for the same handle. While that newer proxy lives, the finalizer gives back only its own reference and leaves the handle's cache entry, events and callbacks to the newer proxy.
+
 ### Events Raised While JS Runs (QuickJSUIBridge)
 The bridge counts its JS as running (`JsRunning`) inside its own Tick() and event dispatches
 (the `_inEval` flag), and whenever a call from its context into C# is being dispatched

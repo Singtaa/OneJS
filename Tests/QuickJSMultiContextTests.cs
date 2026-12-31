@@ -19,6 +19,15 @@ namespace OneJS.Tests {
     /// <summary>A plain object a context creates and keeps, holding one handle each.</summary>
     public class MultiContextHandleItem { }
 
+    /// <summary>An object with a delegate property JS sets through a proxy.</summary>
+    public class MultiContextDelegateHolder {
+        public static MultiContextDelegateHolder Instance;
+
+        public System.Action Callback { get; set; }
+
+        public void Fire() => Callback?.Invoke();
+    }
+
     /// <summary>
     /// Two live QuickJS contexts at once, which is what two JSRunners are.
     ///
@@ -622,6 +631,44 @@ namespace OneJS.Tests {
                     "Context B's proxy stopped working after context A's proxies were collected.");
             } finally {
                 MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// A proxy dropped and its object gotten again in the same tick: the
+        /// proxy cache's WeakRef is already empty, so the second get makes a new
+        /// proxy, while the first one's finalizer waits for the job queue. When
+        /// it runs, it gives back the first proxy's reference and must leave the
+        /// newer proxy alone: its place in the proxy cache, and the callback set
+        /// through it. One context is enough for this.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AnOldProxysFinalizerLeavesTheNewerProxyAlone() {
+            const string holder = "CS.OneJS.Tests.MultiContextDelegateHolder.Instance";
+            MultiContextDelegateHolder.Instance = new MultiContextDelegateHolder();
+            try {
+                _a.Eval($"globalThis.__fired = 0; (function () {{ const dropped = {holder}; }})(); "
+                    + $"globalThis.__held = {holder}; __held.Callback = () => {{ __fired++; }}; 'ok'");
+                var handle = QuickJSNative.GetHandleForObject(MultiContextDelegateHolder.Instance);
+                Assert.AreEqual(2, QuickJSNative.GetRefCountForTest(handle),
+                    "The second get reused the dropped proxy instead of making a new one, so this test measures nothing.");
+
+                _a.RunGC();
+                _a.ExecutePendingJobs();
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "The dropped proxy's finalizer did not give back its reference.");
+
+                // A callback that was unregistered logs an error when fired; the
+                // assertion below says what went wrong instead.
+                LogAssert.ignoreFailingMessages = true;
+                MultiContextDelegateHolder.Instance.Fire();
+                Assert.AreEqual("1", _a.Eval("String(__fired)"),
+                    "The dropped proxy's finalizer unregistered the callback set through the newer, live proxy.");
+                Assert.AreEqual("true", _a.Eval($"String({holder} === __held)"),
+                    "The dropped proxy's finalizer removed the newer, live proxy from the proxy cache.");
+            } finally {
+                MultiContextDelegateHolder.Instance = null;
             }
             yield return null;
         }

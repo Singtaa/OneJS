@@ -154,15 +154,22 @@ const __delegateHandleMap = new Map();
 const __eventCbHandles = new WeakMap();
 
 const __handleRegistry = new FinalizationRegistry((handle) => {
-    // Always clean proxy cache when a proxy is finalized
-    __proxyCache.delete(handle);
-    __viewCache.delete(handle);
+    // The job runs after the proxy's WeakRef emptied, so a get in between made
+    // a newer proxy for the same handle. While that one lives, the cache entry,
+    // events and callbacks of the handle are its own: give back only the
+    // reference this proxy held.
+    const cached = __proxyCache.get(handle);
+    const newer = cached !== undefined && cached.deref() !== undefined;
+    if (!newer) {
+        __proxyCache.delete(handle);
+        __viewCache.delete(handle);
+    }
 
     if (__handlesGivenBack) return;
     // A proxy released by hand was unregistered, so it never gets here
     if (handle <= 0) return;
     if (typeof __releaseHandle === "function") {
-        __cleanupHandle(handle);
+        if (!newer) __cleanupHandle(handle);
         __dropHandle(handle);
         __releaseHandle(handle);
     }
