@@ -142,12 +142,29 @@ let __eventHandlers = new Map();
 // to simulate bubble-phase propagation (matching UI Toolkit's native behavior).
 const __parentMap = new Map();
 
-// Callback handle tracking: "objectHandle:propertyName" → callbackHandle
+// Callback handle tracking: objectHandle (or "s:" + type for statics) → Map(propertyName → callbackHandle)
 // When a JS function is assigned to a C# delegate property (e.g., generateVisualContent),
 // __resolveValue registers a native callback and returns { __csCallbackHandle: N }.
 // Without tracking, re-assigning the property leaks the old handle in the fixed-size
 // 4096-slot callback table. This map lets the proxy setter free the old handle first.
-const __delegateHandleMap = new Map();
+// Grouped by owner: a flat map made every released handle scan every tracked callback.
+const __delegateHandles = new Map();
+
+/** Frees the callback a delegate property held before, if any. */
+function __freeDelegateHandle(owner, propName) {
+    const held = __delegateHandles.get(owner);
+    const cbHandle = held && held.get(propName);
+    if (cbHandle === undefined) return;
+    __unregisterCallback(cbHandle);
+    held.delete(propName);
+    if (held.size === 0) __delegateHandles.delete(owner);
+}
+
+function __trackDelegateHandle(owner, propName, cbHandle) {
+    let held = __delegateHandles.get(owner);
+    if (!held) __delegateHandles.set(owner, held = new Map());
+    held.set(propName, cbHandle);
+}
 
 // Event callback tracking: jsFunction → Map("typeName:eventName" → callbackHandle)
 // When add_EventName(handler) is called, __resolveValue creates a new callback handle.
@@ -188,12 +205,10 @@ function __cleanupHandle(handle) {
     __parentMap.delete(handle);
     // Clean up delegate callback handles for all properties on this object
     if (typeof __unregisterCallback === "function") {
-        const prefix = handle + ":";
-        for (const [key, cbHandle] of __delegateHandleMap) {
-            if (key.startsWith(prefix)) {
-                __unregisterCallback(cbHandle);
-                __delegateHandleMap.delete(key);
-            }
+        const held = __delegateHandles.get(handle);
+        if (held) {
+            __delegateHandles.delete(handle);
+            for (const cbHandle of held.values()) __unregisterCallback(cbHandle);
         }
     }
 }
@@ -475,18 +490,14 @@ function __createBoundGenericType(genericDefName, typeArgs) {
         set(target, prop, value) {
             if (typeof prop === "symbol") return false;
             const propName = String(prop);
-            const delegateKey = "s:" + boundTypeName + ":" + propName;
+            const delegateOwner = "s:" + boundTypeName;
             if (typeof __unregisterCallback === "function") {
-                const oldCbHandle = __delegateHandleMap.get(delegateKey);
-                if (oldCbHandle !== undefined) {
-                    __unregisterCallback(oldCbHandle);
-                    __delegateHandleMap.delete(delegateKey);
-                }
+                __freeDelegateHandle(delegateOwner, propName);
             }
             const resolvedValue = __resolveValue(value);
             if (resolvedValue && typeof resolvedValue === "object" &&
                 resolvedValue.__csCallbackHandle !== undefined) {
-                __delegateHandleMap.set(delegateKey, resolvedValue.__csCallbackHandle);
+                __trackDelegateHandle(delegateOwner, propName, resolvedValue.__csCallbackHandle);
             }
             __cs.invoke(boundTypeName, propName, 3, 1, 0, [resolvedValue]);
             return true;
@@ -731,13 +742,8 @@ function __createProxy(typeName, handle) {
             // Free old delegate callback handle before resolving the new value.
             // This prevents the 4096-slot native callback table from leaking
             // when function props (e.g., generateVisualContent) are reassigned.
-            const delegateKey = handle + ":" + propName;
             if (typeof __unregisterCallback === "function") {
-                const oldCbHandle = __delegateHandleMap.get(delegateKey);
-                if (oldCbHandle !== undefined) {
-                    __unregisterCallback(oldCbHandle);
-                    __delegateHandleMap.delete(delegateKey);
-                }
+                __freeDelegateHandle(handle, propName);
             }
 
             const resolvedValue = __resolveValue(value);
@@ -745,7 +751,7 @@ function __createProxy(typeName, handle) {
             // Track new callback handle if a function was just registered
             if (resolvedValue && typeof resolvedValue === "object" &&
                 resolvedValue.__csCallbackHandle !== undefined) {
-                __delegateHandleMap.set(delegateKey, resolvedValue.__csCallbackHandle);
+                __trackDelegateHandle(handle, propName, resolvedValue.__csCallbackHandle);
             }
 
             // Numeric indexer support: obj[0] = value, obj[1] = value, etc.
@@ -1153,18 +1159,14 @@ function __newCsPathProxy(path, typeName) {
         set(target, prop, value) {
             if (typeof prop === "symbol") return false;
             const propName = String(prop);
-            const delegateKey = "s:" + typeName + ":" + propName;
+            const delegateOwner = "s:" + typeName;
             if (typeof __unregisterCallback === "function") {
-                const oldCbHandle = __delegateHandleMap.get(delegateKey);
-                if (oldCbHandle !== undefined) {
-                    __unregisterCallback(oldCbHandle);
-                    __delegateHandleMap.delete(delegateKey);
-                }
+                __freeDelegateHandle(delegateOwner, propName);
             }
             const resolvedValue = __resolveValue(value);
             if (resolvedValue && typeof resolvedValue === "object" &&
                 resolvedValue.__csCallbackHandle !== undefined) {
-                __delegateHandleMap.set(delegateKey, resolvedValue.__csCallbackHandle);
+                __trackDelegateHandle(delegateOwner, propName, resolvedValue.__csCallbackHandle);
             }
             __cs.invoke(typeName, propName, 3, 1, 0, [resolvedValue]);
             return true;

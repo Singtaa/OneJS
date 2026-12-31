@@ -1067,11 +1067,11 @@ This prevents memory leaks where stale event handlers could accumulate for destr
 ### Delegate Handle Tracking (QuickJSBootstrap.js)
 When JS functions are assigned to C# delegate properties (e.g., `element.generateVisualContent = callback`), the bootstrap's `__resolveValue` registers a native callback slot. Without tracking, reassigning the delegate leaks the old slot, eventually filling the fixed-size native callback table (4096 slots).
 
-**Solution**: A `__delegateHandleMap` (Map) tracks callback handles keyed by `"{objectHandle}:{propertyName}"` for instance properties and `"s:{typeName}:{propertyName}"` for static properties. The proxy `set` handler frees the old handle before resolving the new value.
+**Solution**: `__delegateHandles` (a Map of Maps) tracks callback handles by owner, then property name. The owner is the object handle for instance properties and `"s:{typeName}"` for static ones. The proxy `set` handler frees the old handle before resolving the new value.
 
 **Cleanup paths:**
 - **Reassignment**: Proxy setter frees old handle, stores new handle
-- **Object release**: `__cleanupHandle(handle)` iterates the map and frees all delegate handles with matching object handle prefix
+- **Object release**: `__cleanupHandle(handle)` frees the delegate handles of that owner only, so its cost does not grow with the delegates other objects hold
 - **Context dispose**: Entire map is cleared when the QuickJS context is destroyed
 
 **Functions passed as method arguments:** `__resolveArgs` keeps one slot per function in a `WeakMap`, so passing the same function again reaches C# as the same delegate (`RemoveListener(fn)` finds what `AddListener(fn)` added) and a function passed every frame takes one slot. These slots live until the context goes; a fresh closure per call still takes a fresh slot.
