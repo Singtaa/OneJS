@@ -1083,31 +1083,23 @@ When JS functions are assigned to C# delegate properties (e.g., `element.generat
 - "callback table full" error means all slots are occupied (indicates a leak)
 
 ### Double-Free Prevention (QuickJSBootstrap.js)
-The `FinalizationRegistry` callback can race with manual `releaseObject()` calls. A tracking Set prevents double-free:
+The `FinalizationRegistry` callback can race with manual `releaseObject()` calls. Each proxy is registered with its target as the unregister token (the target is what `release()` holds, and what an object inheriting from the proxy reaches), and a manual release gives the reference back only if unregistering succeeds, so each proxy gives back its one reference exactly once, by hand or when collected:
 
 ```javascript
-// Track manually released handles
-const __releasedHandles = new Set();
+__handleRegistry.register(proxy, handle, proxy.__csTarget);
 
-// Safe manual release
 function releaseObject(obj) {
-    if (!__releasedHandles.has(handle)) {
-        __releasedHandles.add(handle);
+    // A view releases its base; a second release finds nothing to unregister
+    const target = obj.__csTarget || obj;
+    const base = __viewBase.get(target);
+    if (__handleRegistry.unregister(base ? base.__csTarget : target)) {
         __cleanupHandle(handle);
         __releaseHandle(handle);
     }
 }
-
-// FinalizationRegistry skips already-released handles
-const __handleRegistry = new FinalizationRegistry((handle) => {
-    if (__releasedHandles.has(handle)) {
-        __releasedHandles.delete(handle);  // Clean up tracking
-        return;
-    }
-    // ... release handle
-});
 ```
 
+The mark belongs to the proxy, not to the handle number. While another context holds the object, its handle number stays the same, so getting it again after a release gives a new proxy for that number, which holds a reference of its own.
 ### Events Raised While JS Runs (QuickJSUIBridge)
 The bridge counts its JS as running (`JsRunning`) inside its own Tick() and event dispatches
 (the `_inEval` flag), and whenever a call from its context into C# is being dispatched

@@ -519,6 +519,136 @@ namespace OneJS.Tests {
         }
 
         /// <summary>
+        /// While context B holds an object, it keeps its handle number, so context
+        /// A getting it again after releasing it gets a new proxy for the same
+        /// number. Releasing that proxy must give back A's second reference, even
+        /// though the first proxy is still alive and its finalizer has not run.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AnObjectGottenAgainAfterReleaseIsReleasedAgain() {
+            MultiContextEventSource.Instance = new MultiContextEventSource();
+            try {
+                var handle = HoldInBAndReacquireInA();
+
+                _a.Eval("releaseObject(__second); 'ok'");
+
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "Context A's release of the proxy it got the second time was skipped: the handle still counts A's "
+                    + "reference, because the first proxy's release marked the handle number and that proxy is still alive.");
+                Assert.AreEqual("0", _b.Eval("String(__source.SubscriberCount)"),
+                    "Context B's proxy stopped working after context A released its own.");
+            } finally {
+                MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// After that second release, getting the object once more must give a
+        /// proxy that works, not the released one back from the proxy cache.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AnObjectGottenAThirdTimeAfterTwoReleasesWorks() {
+            MultiContextEventSource.Instance = new MultiContextEventSource();
+            try {
+                var handle = HoldInBAndReacquireInA();
+                _a.Eval("releaseObject(__second); 'ok'");
+
+                Assert.AreEqual(handle.ToString(), _a.Eval($"String({SourceExpr}.__csHandle)"),
+                    "Context A got back a released proxy, whose handle is 0, for an object B still holds.");
+                Assert.AreEqual("0", _a.Eval($"String({SourceExpr}.SubscriberCount)"));
+                Assert.AreEqual("0", _b.Eval("String(__source.SubscriberCount)"),
+                    "Context B's proxy stopped working after context A released its own.");
+            } finally {
+                MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// <c>release</c> reached through an object that inherits from a proxy,
+        /// or through a proxy wrapping it, releases that proxy: the object is
+        /// given back and the next get makes a working proxy.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ReleaseReachedThroughAnotherObjectReleasesItsProxy() {
+            MultiContextEventSource.Instance = new MultiContextEventSource();
+            try {
+                _b.Eval($"globalThis.__source = {SourceExpr}; 'ok'");
+                var handle = QuickJSNative.GetHandleForObject(MultiContextEventSource.Instance);
+
+                _a.Eval($"globalThis.__p = {SourceExpr}; Object.create(__p).release(); 'ok'");
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "release() through an object inheriting from the proxy did not give back context A's reference.");
+
+                Assert.AreEqual(handle.ToString(), _a.Eval($"globalThis.__q = {SourceExpr}; String(__q.__csHandle)"),
+                    "Context A got back a proxy whose handle was zeroed but never released.");
+                _a.Eval("new Proxy(__q, {}).release(); 'ok'");
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "release() through a proxy wrapping the proxy did not give back context A's reference.");
+
+                Assert.AreEqual("0", _b.Eval("String(__source.SubscriberCount)"),
+                    "Context B's proxy stopped working after context A released its own.");
+            } finally {
+                MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// The proxy A got the second time, collected without a release, gives
+        /// back A's second reference; the released first proxy, collected later,
+        /// gives back nothing more.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AProxyGottenAgainAfterReleaseIsReleasedWhenCollected() {
+            MultiContextEventSource.Instance = new MultiContextEventSource();
+            try {
+                var handle = HoldInBAndReacquireInA();
+
+                _a.Eval("globalThis.__second = null; 'ok'");
+                _a.RunGC();
+                _a.ExecutePendingJobs();
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "Context A's second proxy was collected but its reference was kept: its finalizer took the mark "
+                    + "the first proxy's release left on the handle number.");
+
+                _a.Eval("globalThis.__first = null; 'ok'");
+                _a.RunGC();
+                _a.ExecutePendingJobs();
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "Collecting context A's released first proxy gave back a reference that is context B's.");
+                Assert.AreEqual("0", _b.Eval("String(__source.SubscriberCount)"),
+                    "Context B's proxy stopped working after context A's proxies were collected.");
+            } finally {
+                MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        const string SourceExpr = "CS.OneJS.Tests.MultiContextEventSource.Instance";
+
+        /// <summary>
+        /// B holds the event source; A gets it, releases it but keeps the proxy
+        /// (as <c>__first</c>), and gets it again (as <c>__second</c>). Returns
+        /// the handle, which then counts B's reference and A's second one.
+        /// </summary>
+        int HoldInBAndReacquireInA() {
+            _b.Eval($"globalThis.__source = {SourceExpr}; 'ok'");
+            var handle = QuickJSNative.GetHandleForObject(MultiContextEventSource.Instance);
+            Assert.AreNotEqual(0, handle, "The shared object never reached the handle table.");
+
+            _a.Eval($"globalThis.__first = {SourceExpr}; releaseObject(__first); globalThis.__second = {SourceExpr}; 'ok'");
+            Assert.AreEqual(handle.ToString(), _a.Eval("String(__second.__csHandle)"),
+                "Context A's second proxy has another handle number, so this test measures nothing.");
+            Assert.AreEqual("true", _a.Eval("String(__first !== __second && __first.__csHandle === 0)"),
+                "Context A got its released proxy back instead of a new one, so this test measures nothing.");
+            Assert.AreEqual(2, QuickJSNative.GetRefCountForTest(handle),
+                "The handle should count context B's reference and context A's second one.");
+            return handle;
+        }
+
+        /// <summary>
         /// Waits for a completion to reach the shared queue, or gives up.
         ///
         /// Bounded and frame based so a test can never hang: an unbounded wait
