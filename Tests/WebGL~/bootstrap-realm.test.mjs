@@ -16,7 +16,7 @@ function pageRealm() {
     const refs = new Map()
     const handles = { "Probe.First": 7, "Probe.Next": 8 }
     const g = {
-        console, performance, setTimeout, clearTimeout, setInterval, clearInterval,
+        console, performance, queueMicrotask, setTimeout, clearTimeout, setInterval, clearInterval,
         requestAnimationFrame: (f) => setTimeout(() => f(performance.now()), 16),
         cancelAnimationFrame: (id) => clearTimeout(id),
         __cs_invoke(typeName, member, kind) {
@@ -71,4 +71,28 @@ test("a context that takes the page realm after another gives back nothing of th
 
     assert.equal(page.refs.get(7), 0, "the first context's object was given back twice")
     assert.equal(page.refs.get(8), 0)
+})
+
+test("a setImmediate set from inside another runs in a context that takes the page realm after another", async () => {
+    const page = pageRealm()
+    page.create()
+    page.dispose()
+
+    page.create()
+    page.run("globalThis.ran = []; setImmediate(() => { ran.push(1); setImmediate(() => ran.push(2)) })")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    page.run("__tick(performance.now())")
+    page.run("__tick(performance.now())")
+    page.dispose()
+
+    assert.equal(page.run("JSON.stringify(ran)"), "[1,2]",
+        "the nested setImmediate went to the disposed context's queue, which no tick drains")
+})
+
+test("a page's own setImmediate is kept", () => {
+    const page = pageRealm()
+    page.run("globalThis.setImmediate = function pageImmediate() {}")
+    page.create()
+    assert.equal(page.run("setImmediate.name"), "pageImmediate")
+    page.dispose()
 })

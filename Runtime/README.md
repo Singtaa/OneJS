@@ -1160,7 +1160,8 @@ setImmediate(cb)           // A macrotask, as in Node (below)
 `setImmediate` runs a callback set from ordinary code once the turn's
 microtasks settle (React's scheduler relies on that), and one set while
 immediates are running on the next tick, so `function step() { work();
-setImmediate(step) }` yields to the frame. Installed only if missing.
+setImmediate(step) }` yields to the frame. Installed only if missing, or if an
+earlier OneJS bootstrap left it (a WebGL page realm a new context takes over).
 Every drain pass is bounded: callbacks scheduled during a pass run on the next
 pass (a `setTimeout(fn, 0)` chain cannot spin one tick forever), and an
 interval fires at most once per pass, re-basing after a stall instead of
