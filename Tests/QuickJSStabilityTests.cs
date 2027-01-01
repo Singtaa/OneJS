@@ -352,6 +352,81 @@ namespace OneJS.Tests {
             yield return null;
         }
 
+        /// <summary>
+        /// Releasing a handle costs the same however many delegate properties other objects hold.
+        /// Each release used to scan every tracked callback, so a collection that dropped a
+        /// thousand short-lived handles stalled a UI with a few hundred painted elements.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator HandleRelease_DoesNotScanEveryTrackedDelegate() {
+            const int Released = 1000;
+
+            _ctx.Eval(@"
+                globalThis.__held = [];
+                globalThis.__hold = function (n) {
+                    for (var i = 0; i < n; i++) {
+                        var el = new CS.UnityEngine.UIElements.VisualElement();
+                        el.generateVisualContent = function () {};
+                        __held.push(el);
+                    }
+                };
+                globalThis.__make = function (n) {
+                    globalThis.__made = [];
+                    for (var i = 0; i < n; i++)
+                        __made.push(new CS.UnityEngine.UIElements.Length(i, CS.UnityEngine.UIElements.LengthUnit.Pixel));
+                };
+                globalThis.__drop = function () {
+                    for (var i = 0; i < __made.length; i++) releaseObject(__made[i]);
+                };
+            ");
+
+            double Release() {
+                var best = double.MaxValue;
+                for (int run = 0; run < 3; run++) {
+                    _ctx.Eval($"__make({Released})");
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    _ctx.Eval("__drop()");
+                    best = System.Math.Min(best, watch.Elapsed.TotalMilliseconds);
+                }
+                return best;
+            }
+
+            Release(); // warm up
+            var without = Release();
+            _ctx.Eval("__hold(2000)");
+            var with = Release();
+
+            Assert.Less(with, without * 5 + 5,
+                $"Releasing {Released} handles took {without:F1} ms with no delegate tracked and {with:F1} ms with 2000.");
+            yield return null;
+        }
+
+        /// <summary>
+        /// Releasing one object frees the callback of its own delegate property, once, and of no
+        /// other object: 5000 elements in turn free 5000 callbacks, more than the table's 4096
+        /// slots, and the element that stays still paints.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator HandleRelease_FreesOnlyItsOwnDelegates() {
+            var result = _ctx.Eval(@"
+                var kept = new CS.UnityEngine.UIElements.VisualElement();
+                var painted = 0, freed = 0;
+                var free = __unregisterCallback;
+                __unregisterCallback = function (h) { freed++; return free(h); };
+                kept.generateVisualContent = function () { painted++; };
+                for (var i = 0; i < 5000; i++) {
+                    var el = new CS.UnityEngine.UIElements.VisualElement();
+                    el.generateVisualContent = function () {};
+                    releaseObject(el);
+                }
+                __unregisterCallback = free;
+                kept.generateVisualContent.Invoke(null);
+                freed + "" "" + painted;
+            ");
+            Assert.AreEqual("5000 1", result);
+            yield return null;
+        }
+
         // Task Queue Monitoring Tests
 
         [UnityTest]
