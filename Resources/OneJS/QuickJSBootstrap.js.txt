@@ -76,9 +76,6 @@ if (!globalThis.requestAnimationFrame && globalThis.console && !globalThis.conso
 }
 
 // Handle Cleanup
-// Track released handles to prevent double-free from FinalizationRegistry
-const __releasedHandles = new Set();
-
 // Handles this context holds a C# reference to: handle → number of registered
 // proxies not yet released. Each proxy put in __handleRegistry holds one
 // reference, and its release is a FinalizationRegistry job that a destroyed
@@ -128,7 +125,7 @@ const __proxyCache = new Map();
 
 // Interface views: handle → Map(interface name → WeakRef(view))
 const __viewCache = new Map();
-// view → the object's own proxy, which owns the handle. Held strongly for as
+// view's target → the object's own proxy, which owns the handle. Held strongly for as
 // long as the view lives, so the handle outlives every view of it.
 const __viewBase = new WeakMap();
 
@@ -173,19 +170,26 @@ function __trackDelegateHandle(owner, propName, cbHandle) {
 // original callback handle, enabling proper unsubscription.
 const __eventCbHandles = new WeakMap();
 
-const __handleRegistry = new FinalizationRegistry((handle) => {
-    // Always clean proxy cache when a proxy is finalized
-    __proxyCache.delete(handle);
-    __viewCache.delete(handle);
+const __handleRegistry = new FinalizationRegistry((ref) => {
+    // Released by hand, which cleaned up then
+    if (ref.released) return;
+    ref.released = true;
+    const handle = ref.handle;
+    // The job runs after the proxy's WeakRef emptied, so a get in between made
+    // a newer proxy for the same handle. While that one lives, the cache entry,
+    // events and callbacks of the handle are its own: give back only the
+    // reference this proxy held.
+    const cached = __proxyCache.get(handle);
+    const newer = cached !== undefined && cached.deref() !== undefined;
+    if (!newer) {
+        __proxyCache.delete(handle);
+        __viewCache.delete(handle);
+    }
 
     if (__handlesGivenBack) return;
-    // Skip if already released manually or handle is invalid
-    if (handle <= 0 || __releasedHandles.has(handle)) {
-        __releasedHandles.delete(handle); // Clean up the tracking set
-        return;
-    }
+    if (handle <= 0) return;
     if (typeof __releaseHandle === "function") {
-        __cleanupHandle(handle);
+        if (!newer) __cleanupHandle(handle);
         __dropHandle(handle);
         __releaseHandle(handle);
     }
@@ -215,13 +219,26 @@ function __cleanupHandle(handle) {
 
 /**
  * Manually release a C# object. Safe to call multiple times.
+ *
+ * Gives back the one reference its proxy holds, and only once: the proxy's
+ * ref is marked, which also keeps its finalizer from giving the reference
+ * back again. Through an interface view this releases the view's base. The
+ * mark is the proxy's, not the handle number's: while another context holds
+ * the object, getting it again gives a new proxy for the same number, which
+ * holds a reference of its own. A mark rather than the registry's unregister,
+ * which in QuickJS walks every live proxy.
  */
 function releaseObject(obj) {
     if (__handlesGivenBack) { if (obj && obj.__csHandle) obj.__csHandle = 0; return; }
     if (obj && typeof obj.__csHandle === "number" && obj.__csHandle > 0) {
         const handle = obj.__csHandle;
-        if (!__releasedHandles.has(handle)) {
-            __releasedHandles.add(handle);
+        // A proxy's ref is on its target, which `release()` holds and an
+        // object inheriting from the proxy reaches too
+        const target = obj.__csTarget || obj;
+        const base = __viewBase.get(target);
+        const ref = (base ? base.__csTarget : target).__csRef;
+        if (ref && !ref.released) {
+            ref.released = true;
             __cleanupHandle(handle);
             __dropHandle(handle);
             __releaseHandle(handle);
@@ -573,8 +590,11 @@ function __wrapObject(typeName, handle) {
     // Cache the proxy using WeakRef so it can still be GC'd when no longer referenced
     __proxyCache.set(handle, new WeakRef(proxy));
 
-    // Register for cleanup when proxy is GC'd
-    __handleRegistry.register(proxy, handle);
+    // Register for cleanup when proxy is GC'd. The finalizer and releaseObject
+    // share the ref, so the one that comes first gives the handle back.
+    const ref = { handle, released: false };
+    proxy.__csTarget.__csRef = ref;
+    __handleRegistry.register(proxy, ref);
     __holdHandle(handle);
     return proxy;
 }
@@ -597,7 +617,7 @@ function __interfaceView(base, viewType) {
     const cached = ref && ref.deref();
     if (cached) return cached;
     const view = __createProxy(viewType, handle);
-    __viewBase.set(view, base);
+    __viewBase.set(view.__csTarget, base);
     views.set(viewType, new WeakRef(view));
     return view;
 }
@@ -613,6 +633,7 @@ function __createProxy(typeName, handle) {
     return new Proxy(target, {
         get(obj, prop) {
             if (prop === "__csType" || prop === "__csHandle") return obj[prop];
+            if (prop === "__csTarget") return obj;
             if (prop === "__csPathProxy") return false;
             if (prop === "__csBoundGeneric") return false;
             if (prop === "__csTypeRef") return undefined;

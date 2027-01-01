@@ -1083,30 +1083,31 @@ When JS functions are assigned to C# delegate properties (e.g., `element.generat
 - "callback table full" error means all slots are occupied (indicates a leak)
 
 ### Double-Free Prevention (QuickJSBootstrap.js)
-The `FinalizationRegistry` callback can race with manual `releaseObject()` calls. A tracking Set prevents double-free:
+The `FinalizationRegistry` callback can race with manual `releaseObject()` calls. Each proxy has a `ref`, which its finalizer receives and which its target carries as `__csRef` (the target is what `release()` holds, and what an object inheriting from the proxy reaches). Whichever of the two comes first marks it released, so each proxy gives back its one reference exactly once, by hand or when collected:
 
 ```javascript
-// Track manually released handles
-const __releasedHandles = new Set();
+const ref = { handle, released: false };
+proxy.__csTarget.__csRef = ref;
+__handleRegistry.register(proxy, ref); // the finalizer returns if ref.released
 
-// Safe manual release
 function releaseObject(obj) {
-    if (!__releasedHandles.has(handle)) {
-        __releasedHandles.add(handle);
+    // A view releases its base; a second release finds the ref marked
+    const target = obj.__csTarget || obj;
+    const base = __viewBase.get(target);
+    const ref = (base ? base.__csTarget : target).__csRef;
+    if (ref && !ref.released) {
+        ref.released = true;
         __cleanupHandle(handle);
         __releaseHandle(handle);
     }
 }
-
-// FinalizationRegistry skips already-released handles
-const __handleRegistry = new FinalizationRegistry((handle) => {
-    if (__releasedHandles.has(handle)) {
-        __releasedHandles.delete(handle);  // Clean up tracking
-        return;
-    }
-    // ... release handle
-});
 ```
+
+The registry's own `unregister` would do the same, but QuickJS walks every registration to find one, so each release would cost more the more objects are alive.
+
+The mark belongs to the proxy, not to the handle number. While another context holds the object, its handle number stays the same, so getting it again after a release gives a new proxy for that number, which holds a reference of its own.
+
+A proxy's finalizer runs as a job after its `WeakRef` has emptied, so a get in between can make a newer proxy for the same handle. While that newer proxy lives, the finalizer gives back only its own reference and leaves the handle's cache entry, events and callbacks to the newer proxy.
 
 ### Events Raised While JS Runs (QuickJSUIBridge)
 The bridge counts its JS as running (`JsRunning`) inside its own Tick() and event dispatches

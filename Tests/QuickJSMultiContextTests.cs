@@ -19,6 +19,15 @@ namespace OneJS.Tests {
     /// <summary>A plain object a context creates and keeps, holding one handle each.</summary>
     public class MultiContextHandleItem { }
 
+    /// <summary>An object with a delegate property JS sets through a proxy.</summary>
+    public class MultiContextDelegateHolder {
+        public static MultiContextDelegateHolder Instance;
+
+        public System.Action Callback { get; set; }
+
+        public void Fire() => Callback?.Invoke();
+    }
+
     /// <summary>
     /// Two live QuickJS contexts at once, which is what two JSRunners are.
     ///
@@ -516,6 +525,219 @@ namespace OneJS.Tests {
                 MultiContextEventSource.Instance = null;
             }
             yield return null;
+        }
+
+        /// <summary>
+        /// While context B holds an object, it keeps its handle number, so context
+        /// A getting it again after releasing it gets a new proxy for the same
+        /// number. Releasing that proxy must give back A's second reference, even
+        /// though the first proxy is still alive and its finalizer has not run.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AnObjectGottenAgainAfterReleaseIsReleasedAgain() {
+            MultiContextEventSource.Instance = new MultiContextEventSource();
+            try {
+                var handle = HoldInBAndReacquireInA();
+
+                _a.Eval("releaseObject(__second); 'ok'");
+
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "Context A's release of the proxy it got the second time was skipped: the handle still counts A's "
+                    + "reference, because the first proxy's release marked the handle number and that proxy is still alive.");
+                Assert.AreEqual("0", _b.Eval("String(__source.SubscriberCount)"),
+                    "Context B's proxy stopped working after context A released its own.");
+            } finally {
+                MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// After that second release, getting the object once more must give a
+        /// proxy that works, not the released one back from the proxy cache.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AnObjectGottenAThirdTimeAfterTwoReleasesWorks() {
+            MultiContextEventSource.Instance = new MultiContextEventSource();
+            try {
+                var handle = HoldInBAndReacquireInA();
+                _a.Eval("releaseObject(__second); 'ok'");
+
+                Assert.AreEqual(handle.ToString(), _a.Eval($"String({SourceExpr}.__csHandle)"),
+                    "Context A got back a released proxy, whose handle is 0, for an object B still holds.");
+                Assert.AreEqual("0", _a.Eval($"String({SourceExpr}.SubscriberCount)"));
+                Assert.AreEqual("0", _b.Eval("String(__source.SubscriberCount)"),
+                    "Context B's proxy stopped working after context A released its own.");
+            } finally {
+                MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// <c>release</c> reached through an object that inherits from a proxy,
+        /// or through a proxy wrapping it, releases that proxy: the object is
+        /// given back and the next get makes a working proxy.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ReleaseReachedThroughAnotherObjectReleasesItsProxy() {
+            MultiContextEventSource.Instance = new MultiContextEventSource();
+            try {
+                _b.Eval($"globalThis.__source = {SourceExpr}; 'ok'");
+                var handle = QuickJSNative.GetHandleForObject(MultiContextEventSource.Instance);
+
+                _a.Eval($"globalThis.__p = {SourceExpr}; Object.create(__p).release(); 'ok'");
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "release() through an object inheriting from the proxy did not give back context A's reference.");
+
+                Assert.AreEqual(handle.ToString(), _a.Eval($"globalThis.__q = {SourceExpr}; String(__q.__csHandle)"),
+                    "Context A got back a proxy whose handle was zeroed but never released.");
+                _a.Eval("new Proxy(__q, {}).release(); 'ok'");
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "release() through a proxy wrapping the proxy did not give back context A's reference.");
+
+                Assert.AreEqual("0", _b.Eval("String(__source.SubscriberCount)"),
+                    "Context B's proxy stopped working after context A released its own.");
+            } finally {
+                MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// The proxy A got the second time, collected without a release, gives
+        /// back A's second reference; the released first proxy, collected later,
+        /// gives back nothing more.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AProxyGottenAgainAfterReleaseIsReleasedWhenCollected() {
+            MultiContextEventSource.Instance = new MultiContextEventSource();
+            try {
+                var handle = HoldInBAndReacquireInA();
+
+                _a.Eval("globalThis.__second = null; 'ok'");
+                _a.RunGC();
+                _a.ExecutePendingJobs();
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "Context A's second proxy was collected but its reference was kept: its finalizer took the mark "
+                    + "the first proxy's release left on the handle number.");
+
+                _a.Eval("globalThis.__first = null; 'ok'");
+                _a.RunGC();
+                _a.ExecutePendingJobs();
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "Collecting context A's released first proxy gave back a reference that is context B's.");
+                Assert.AreEqual("0", _b.Eval("String(__source.SubscriberCount)"),
+                    "Context B's proxy stopped working after context A's proxies were collected.");
+            } finally {
+                MultiContextEventSource.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// A proxy dropped and its object gotten again in the same tick: the
+        /// proxy cache's WeakRef is already empty, so the second get makes a new
+        /// proxy, while the first one's finalizer waits for the job queue. When
+        /// it runs, it gives back the first proxy's reference and must leave the
+        /// newer proxy alone: its place in the proxy cache, and the callback set
+        /// through it. One context is enough for this.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AnOldProxysFinalizerLeavesTheNewerProxyAlone() {
+            const string holder = "CS.OneJS.Tests.MultiContextDelegateHolder.Instance";
+            MultiContextDelegateHolder.Instance = new MultiContextDelegateHolder();
+            try {
+                _a.Eval($"globalThis.__fired = 0; (function () {{ const dropped = {holder}; }})(); "
+                    + $"globalThis.__held = {holder}; __held.Callback = () => {{ __fired++; }}; 'ok'");
+                var handle = QuickJSNative.GetHandleForObject(MultiContextDelegateHolder.Instance);
+                Assert.AreEqual(2, QuickJSNative.GetRefCountForTest(handle),
+                    "The second get reused the dropped proxy instead of making a new one, so this test measures nothing.");
+
+                _a.RunGC();
+                _a.ExecutePendingJobs();
+                Assert.AreEqual(1, QuickJSNative.GetRefCountForTest(handle),
+                    "The dropped proxy's finalizer did not give back its reference.");
+
+                // A callback that was unregistered logs an error when fired; the
+                // assertion below says what went wrong instead.
+                LogAssert.ignoreFailingMessages = true;
+                MultiContextDelegateHolder.Instance.Fire();
+                Assert.AreEqual("1", _a.Eval("String(__fired)"),
+                    "The dropped proxy's finalizer unregistered the callback set through the newer, live proxy.");
+                Assert.AreEqual("true", _a.Eval($"String({holder} === __held)"),
+                    "The dropped proxy's finalizer removed the newer, live proxy from the proxy cache.");
+            } finally {
+                MultiContextDelegateHolder.Instance = null;
+            }
+            yield return null;
+        }
+
+        /// <summary>
+        /// Releasing an object costs the same however many others are alive.
+        /// Unregistering a proxy from its FinalizationRegistry does not: QuickJS
+        /// walks every registration to find it. Both measurements run on the
+        /// same machine, so a slow one moves the limit too.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ReleasingCostsTheSameHoweverManyObjectsAreAlive() {
+            const int Released = 1000;
+            const int Alive = 20000;
+
+            _a.Eval(@"
+                globalThis.__make = function (n) {
+                    const made = [];
+                    for (let i = 0; i < n; i++) made.push(new CS.OneJS.Tests.MultiContextHandleItem());
+                    return made;
+                };
+                globalThis.__drop = function () {
+                    for (let i = 0; i < __made.length; i++) releaseObject(__made[i]);
+                };
+                'ok'");
+
+            double Release() {
+                var best = double.MaxValue;
+                for (int run = 0; run < 3; run++) {
+                    _a.Eval($"globalThis.__made = __make({Released}); 'ok'");
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    _a.Eval("__drop(); 'ok'");
+                    best = System.Math.Min(best, watch.Elapsed.TotalMilliseconds);
+                }
+                return best;
+            }
+
+            Release(); // warm up
+            var few = Release();
+            _a.Eval($"globalThis.__alive = __make({Alive}); 'ok'");
+            Assert.GreaterOrEqual(QuickJSNative.GetHandleCount(), Alive,
+                "The objects meant to stay alive are not, so this test measures nothing.");
+            var many = Release();
+
+            Assert.Less(many, few * 5 + 5,
+                $"Releasing {Released} objects took {few:F1} ms with few others alive and {many:F1} ms with {Alive}.");
+            yield return null;
+        }
+
+        const string SourceExpr = "CS.OneJS.Tests.MultiContextEventSource.Instance";
+
+        /// <summary>
+        /// B holds the event source; A gets it, releases it but keeps the proxy
+        /// (as <c>__first</c>), and gets it again (as <c>__second</c>). Returns
+        /// the handle, which then counts B's reference and A's second one.
+        /// </summary>
+        int HoldInBAndReacquireInA() {
+            _b.Eval($"globalThis.__source = {SourceExpr}; 'ok'");
+            var handle = QuickJSNative.GetHandleForObject(MultiContextEventSource.Instance);
+            Assert.AreNotEqual(0, handle, "The shared object never reached the handle table.");
+
+            _a.Eval($"globalThis.__first = {SourceExpr}; releaseObject(__first); globalThis.__second = {SourceExpr}; 'ok'");
+            Assert.AreEqual(handle.ToString(), _a.Eval("String(__second.__csHandle)"),
+                "Context A's second proxy has another handle number, so this test measures nothing.");
+            Assert.AreEqual("true", _a.Eval("String(__first !== __second && __first.__csHandle === 0)"),
+                "Context A got its released proxy back instead of a new one, so this test measures nothing.");
+            Assert.AreEqual(2, QuickJSNative.GetRefCountForTest(handle),
+                "The handle should count context B's reference and context A's second one.");
+            return handle;
         }
 
         /// <summary>
