@@ -673,6 +673,51 @@ namespace OneJS.Tests {
             yield return null;
         }
 
+        /// <summary>
+        /// Releasing an object costs the same however many others are alive.
+        /// Unregistering a proxy from its FinalizationRegistry does not: QuickJS
+        /// walks every registration to find it. Both measurements run on the
+        /// same machine, so a slow one moves the limit too.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ReleasingCostsTheSameHoweverManyObjectsAreAlive() {
+            const int Released = 1000;
+            const int Alive = 20000;
+
+            _a.Eval(@"
+                globalThis.__make = function (n) {
+                    const made = [];
+                    for (let i = 0; i < n; i++) made.push(new CS.OneJS.Tests.MultiContextHandleItem());
+                    return made;
+                };
+                globalThis.__drop = function () {
+                    for (let i = 0; i < __made.length; i++) releaseObject(__made[i]);
+                };
+                'ok'");
+
+            double Release() {
+                var best = double.MaxValue;
+                for (int run = 0; run < 3; run++) {
+                    _a.Eval($"globalThis.__made = __make({Released}); 'ok'");
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    _a.Eval("__drop(); 'ok'");
+                    best = System.Math.Min(best, watch.Elapsed.TotalMilliseconds);
+                }
+                return best;
+            }
+
+            Release(); // warm up
+            var few = Release();
+            _a.Eval($"globalThis.__alive = __make({Alive}); 'ok'");
+            Assert.GreaterOrEqual(QuickJSNative.GetHandleCount(), Alive,
+                "The objects meant to stay alive are not, so this test measures nothing.");
+            var many = Release();
+
+            Assert.Less(many, few * 5 + 5,
+                $"Releasing {Released} objects took {few:F1} ms with few others alive and {many:F1} ms with {Alive}.");
+            yield return null;
+        }
+
         const string SourceExpr = "CS.OneJS.Tests.MultiContextEventSource.Instance";
 
         /// <summary>

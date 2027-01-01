@@ -1083,21 +1083,27 @@ When JS functions are assigned to C# delegate properties (e.g., `element.generat
 - "callback table full" error means all slots are occupied (indicates a leak)
 
 ### Double-Free Prevention (QuickJSBootstrap.js)
-The `FinalizationRegistry` callback can race with manual `releaseObject()` calls. Each proxy is registered with its target as the unregister token (the target is what `release()` holds, and what an object inheriting from the proxy reaches), and a manual release gives the reference back only if unregistering succeeds, so each proxy gives back its one reference exactly once, by hand or when collected:
+The `FinalizationRegistry` callback can race with manual `releaseObject()` calls. Each proxy has a `ref`, which its finalizer receives and which its target carries as `__csRef` (the target is what `release()` holds, and what an object inheriting from the proxy reaches). Whichever of the two comes first marks it released, so each proxy gives back its one reference exactly once, by hand or when collected:
 
 ```javascript
-__handleRegistry.register(proxy, handle, proxy.__csTarget);
+const ref = { handle, released: false };
+proxy.__csTarget.__csRef = ref;
+__handleRegistry.register(proxy, ref); // the finalizer returns if ref.released
 
 function releaseObject(obj) {
-    // A view releases its base; a second release finds nothing to unregister
+    // A view releases its base; a second release finds the ref marked
     const target = obj.__csTarget || obj;
     const base = __viewBase.get(target);
-    if (__handleRegistry.unregister(base ? base.__csTarget : target)) {
+    const ref = (base ? base.__csTarget : target).__csRef;
+    if (ref && !ref.released) {
+        ref.released = true;
         __cleanupHandle(handle);
         __releaseHandle(handle);
     }
 }
 ```
+
+The registry's own `unregister` would do the same, but QuickJS walks every registration to find one, so each release would cost more the more objects are alive.
 
 The mark belongs to the proxy, not to the handle number. While another context holds the object, its handle number stays the same, so getting it again after a release gives a new proxy for that number, which holds a reference of its own.
 
