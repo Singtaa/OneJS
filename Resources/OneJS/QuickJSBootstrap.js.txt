@@ -1174,17 +1174,19 @@ function __newCsPathProxy(path, typeName) {
     });
 }
 
-if (typeof globalThis.CS === "undefined") {
-    globalThis.CS = new Proxy({}, {
-        get(target, prop) {
-            if (typeof prop === "symbol") return undefined;
-            if (prop === "toString") {
-                return function () { return "[CSRoot]"; };
-            }
-            return __createCsPathProxy([String(prop)]);
+// Set by every bootstrap, never kept from an earlier one: on WebGL a context
+// that takes the page realm after another runs this bootstrap again there, and
+// a kept root would wrap what the new context gets in the old bootstrap's
+// proxies, counted by a context already disposed and never given back.
+globalThis.CS = new Proxy({}, {
+    get(target, prop) {
+        if (typeof prop === "symbol") return undefined;
+        if (prop === "toString") {
+            return function () { return "[CSRoot]"; };
         }
-    });
-}
+        return __createCsPathProxy([String(prop)]);
+    }
+});
 
 // Events
 // Event handler registry: maps elementHandle -> { eventType -> Set<callback> }
@@ -2339,8 +2341,11 @@ globalThis.__runTeardown = function() {
 // current turn's microtasks settle (React's scheduler relies on that), and one
 // set while immediates are running waits for the next tick. So the Node idiom
 // `function step() { work(); setImmediate(step) }` yields to the frame instead
-// of freezing Unity. Installed only if missing: on WebGL this is the page's
-// global scope, and a page that already has one keeps it.
+// of freezing Unity. Installed only if missing or left by an earlier bootstrap:
+// on WebGL this is the page's global scope, and a page that already has one
+// keeps it. One an earlier context's bootstrap left in a page realm a new
+// context takes is replaced: one set from inside another waits for that
+// bootstrap's tick, which stopped when its context was disposed.
 const __immediateCallbacks = new Map();
 let __immediateId = 0;
 let __immediatesRunning = false;
@@ -2368,7 +2373,7 @@ function __drainImmediates() {
     }
 }
 
-if (typeof globalThis.setImmediate === "undefined") {
+if (typeof globalThis.setImmediate === "undefined" || globalThis.setImmediate.__oneJsImmediate) {
     globalThis.setImmediate = function(callback, ...args) {
         const id = ++__immediateId;
         __immediateCallbacks.set(id, { callback, args });
@@ -2378,6 +2383,7 @@ if (typeof globalThis.setImmediate === "undefined") {
         }
         return id;
     };
+    globalThis.setImmediate.__oneJsImmediate = true;
 
     globalThis.clearImmediate = function(id) {
         __immediateCallbacks.delete(id);
