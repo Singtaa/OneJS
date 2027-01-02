@@ -170,6 +170,11 @@ function __trackDelegateHandle(owner, propName, cbHandle) {
 // original callback handle, enabling proper unsubscription.
 const __eventCbHandles = new WeakMap();
 
+// A proxy's target → the ref its finalizer and releaseObject share. Kept here, not
+// on the target, so only a proxy this context made finds one: not a copy of the
+// target, nor a proxy a disposed context left in a WebGL page realm this one took.
+const __proxyRefs = new WeakMap();
+
 const __handleRegistry = new FinalizationRegistry((ref) => {
     // Released by hand, which cleaned up then
     if (ref.released) return;
@@ -232,11 +237,11 @@ function releaseObject(obj) {
     if (__handlesGivenBack) { if (obj && obj.__csHandle) obj.__csHandle = 0; return; }
     if (obj && typeof obj.__csHandle === "number" && obj.__csHandle > 0) {
         const handle = obj.__csHandle;
-        // A proxy's ref is on its target, which `release()` holds and an
+        // A proxy's ref is keyed by its target, which `release()` holds and an
         // object inheriting from the proxy reaches too
         const target = obj.__csTarget || obj;
         const base = __viewBase.get(target);
-        const ref = (base ? base.__csTarget : target).__csRef;
+        const ref = __proxyRefs.get(base ? base.__csTarget : target);
         if (ref && !ref.released) {
             ref.released = true;
             __cleanupHandle(handle);
@@ -593,7 +598,7 @@ function __wrapObject(typeName, handle) {
     // Register for cleanup when proxy is GC'd. The finalizer and releaseObject
     // share the ref, so the one that comes first gives the handle back.
     const ref = { handle, released: false };
-    proxy.__csTarget.__csRef = ref;
+    __proxyRefs.set(proxy.__csTarget, ref);
     __handleRegistry.register(proxy, ref);
     __holdHandle(handle);
     return proxy;
