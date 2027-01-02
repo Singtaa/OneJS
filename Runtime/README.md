@@ -633,6 +633,7 @@ A struct that fails check 4 holds a reference, such as `FontDefinition` (a `Font
 
 **Special Conversions**:
 - `Vector3 → Vector2`: Automatic (C# returns Vector2 as Vector3 with z=0 for efficiency)
+- `Vector4 → Quaternion`: Automatic (a Quaternion crosses to JS as `{x, y, z, w}` and comes back as a Vector4). Of two overloads, the one taking a Vector4 wins
 - `Dictionary → Struct`: Deserialized via field/property matching
 - `JSON String → Struct`: Parsed when `__type` marker present
 - `Array / List<T> fields`: Struct fields typed `T[]` or `List<T>` round-trip as JSON arrays in both directions. Elements may be primitives, strings, enums, or nested structs.

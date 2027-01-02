@@ -374,6 +374,43 @@ namespace OneJS.Tests {
             yield return null;
         }
 
+        // A Quaternion C# returned, passed on to a method (#178)
+
+        [UnityTest]
+        public IEnumerator Quaternion_FromCSharp_ToStaticMethod_Works() {
+            var result = _ctx.Eval(@"
+                var Q = CS.UnityEngine.Quaternion;
+                var turned = Q.Euler(0, 90, 0);
+                var made = new Q(0, 0, 0, 1);
+                [Q.Angle(turned, turned), Q.Angle(Q.identity, turned), Q.Angle(made, made), Q.Angle(made, turned)].map(Math.round).join(',');
+            ");
+            Assert.AreEqual("0,90,0,90", result);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Quaternion_FromTransform_ToInstanceMethod_Works() {
+            var result = _ctx.Eval(@"
+                var go = new CS.UnityEngine.GameObject('QuatMethodTest');
+                go.transform.rotation = CS.UnityEngine.Quaternion.Euler(0, 90, 0);
+                go.transform.SetPositionAndRotation({ x: 1, y: 2, z: 3 }, go.transform.rotation);
+                Math.round(go.transform.eulerAngles.y) + ',' + go.transform.position.x;
+            ");
+            Object.Destroy(GameObject.Find("QuatMethodTest"));
+            Assert.AreEqual("90,1", result);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Quaternion_OverloadedWithVector4_FourFloatsKeepTheVector4() {
+            // The Quaternion overload is declared first, so taking the first that fits would pick it
+            var result = _ctx.Eval(@"
+                CS.OneJS.Tests.QuaternionTestHelper.Which({ x: 0, y: 0, z: 0, w: 1 });
+            ");
+            Assert.AreEqual("vector4", result);
+            yield return null;
+        }
+
         [UnityTest]
         public IEnumerator Struct_RectConstructor_Works() {
             var result = _ctx.Eval(@"
@@ -1425,6 +1462,12 @@ namespace OneJS.Tests {
         public string From;
         public ListOrArray(List<int> items) { From = "list"; }
         public ListOrArray(int[] items) { From = "array"; }
+    }
+
+    // Overloaded on the two types four packed floats can stand for
+    public static class QuaternionTestHelper {
+        public static string Which(Quaternion value) => "quaternion";
+        public static string Which(Vector4 value) => "vector4";
     }
 
     // Int64/UInt64 Test Helper

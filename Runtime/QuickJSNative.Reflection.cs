@@ -261,7 +261,8 @@ namespace OneJS {
         /// How well an overload fits the arguments, lower first, or -1 when it does not: the arity
         /// matched with every argument as it is, then omitted trailing optionals, then each of those
         /// again with a JS array taken as a List&lt;T&gt; (#151), so a method overloaded on T[] and
-        /// List&lt;T&gt;, as Mesh.SetVertices is, keeps the array. Parameters before
+        /// List&lt;T&gt;, as Mesh.SetVertices is, keeps the array. Four packed floats taken as a
+        /// Quaternion (#178) rank with those, so a Vector4 overload keeps them. Parameters before
         /// <paramref name="offset"/> are not the caller's: an extension method's `this`.
         /// </summary>
         static int OverloadRank(ParameterInfo[] parms, int offset, object[] args) {
@@ -272,11 +273,19 @@ namespace OneJS {
             for (int i = 0; i < args.Length; i++) {
                 var paramType = parms[i + offset].ParameterType;
                 if (IsArgCompatible(paramType, args[i])) continue;
-                if (!IsListFromArray(paramType, args[i])) return -1;
+                if (!IsListFromArray(paramType, args[i]) && !IsPackedQuaternion(paramType, args[i])) return -1;
                 widened = true;
             }
             return (widened ? 2 : 0) + (exact ? 0 : 1);
         }
+
+        /// <summary>
+        /// Whether this is a {x, y, z, w} for a Quaternion parameter (#178): a Quaternion crosses to
+        /// JS as those four floats and comes back as a Vector4, which ConvertToTargetType turns into
+        /// the Quaternion again.
+        /// </summary>
+        static bool IsPackedQuaternion(Type paramType, object arg) =>
+            paramType == typeof(UnityEngine.Quaternion) && arg is UnityEngine.Vector4;
 
         /// <summary>
         /// Whether a JS array, which arrives as a C# array, can become this List&lt;T&gt; parameter
