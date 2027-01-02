@@ -1083,7 +1083,7 @@ When JS functions are assigned to C# delegate properties (e.g., `element.generat
 - "callback table full" error means all slots are occupied (indicates a leak)
 
 ### Double-Free Prevention (QuickJSBootstrap.js)
-The `FinalizationRegistry` callback can race with manual `releaseObject()` calls. Each proxy has a `ref`, which its finalizer receives and which `__proxyRefs`, a `WeakMap` of the context's own, keeps under its target (the target is what `release()` holds, and what an object inheriting from the proxy reaches). Whichever of the two comes first marks it released, so each proxy gives back its one reference exactly once, by hand or when collected:
+The `FinalizationRegistry` callback can race with manual `releaseObject()` calls. Each proxy shares a `ref` with its finalizer. The context keeps that ref in `__proxyRefs`, a `WeakMap` keyed by the proxy's target: `release()` holds the target, and an object inheriting from the proxy reaches it too. An interface view uses its base proxy's ref. Whichever comes first, `releaseObject()` or the finalizer, marks the ref released, so each proxy gives back its one reference exactly once:
 
 ```javascript
 const ref = { handle, released: false };
@@ -1105,7 +1105,7 @@ function releaseObject(obj) {
 
 The registry's own `unregister` would do the same, but QuickJS walks every registration to find one, so each release would cost more the more objects are alive.
 
-The ref is kept in the map rather than on the target, so only a proxy this context made finds one. A copy of the target finds none. Neither does a proxy that a disposed context left in a WebGL page realm this context took over: C# clears its handle table when the last bridge goes, so that proxy's number can belong to an object of this context.
+Each context has its own map. A copy of a target has no entry in it, and neither does a proxy that a disposed context left in the WebGL page realm. That matters because C# clears its handle table when the last bridge is disposed, so a later context can get the same handle number for a different object.
 
 The mark belongs to the proxy, not to the handle number. While another context holds the object, its handle number stays the same, so getting it again after a release gives a new proxy for that number, which holds a reference of its own.
 

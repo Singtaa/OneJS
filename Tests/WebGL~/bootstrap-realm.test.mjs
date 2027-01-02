@@ -97,15 +97,15 @@ test("a page's own setImmediate is kept", () => {
     page.dispose()
 })
 
-test("releasing a proxy a disposed context left in the page realm gives back nothing of the next context's", () => {
+test("releasing a disposed context's proxy leaves the next context's reference and cache alone", () => {
     const page = pageRealm()
     page.create()
     page.run("globalThis.first = CS.Probe.First.Instance")
     page.dispose()
     assert.equal(page.refs.get(7), 0)
 
-    // The last bridge going clears C#'s handle table, so numbering starts again and
-    // the next context's object can get the number the first one had
+    // Disposing the last bridge clears C#'s handle table, so the next context can
+    // get the same handle number for a different object
     page.handles["Probe.Next"] = 7
     page.create()
     page.run("globalThis.next = CS.Probe.Next.Instance")
