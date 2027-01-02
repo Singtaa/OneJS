@@ -40,7 +40,7 @@ function pageRealm() {
     // A context taking the realm, and its dispose (QuickJSContext.Dispose, then qjs_destroy)
     const create = () => run(bootstrap)
     const dispose = () => { run("__releaseAllHandles()"); run("__teardownTimers()") }
-    return { run, create, dispose, refs }
+    return { run, create, dispose, refs, handles }
 }
 
 test("a context that takes the page realm after another gives back what it got through CS", () => {
@@ -95,4 +95,38 @@ test("a page's own setImmediate is kept", () => {
     page.create()
     assert.equal(page.run("setImmediate.name"), "pageImmediate")
     page.dispose()
+})
+
+test("releasing a disposed context's proxy leaves the next context's reference and cache alone", () => {
+    const page = pageRealm()
+    page.create()
+    page.run("globalThis.first = CS.Probe.First.Instance")
+    page.dispose()
+    assert.equal(page.refs.get(7), 0)
+
+    // Disposing the last bridge clears C#'s handle table, so the next context can
+    // get the same handle number for a different object
+    page.handles["Probe.Next"] = 7
+    page.create()
+    page.run("globalThis.next = CS.Probe.Next.Instance")
+    assert.equal(page.refs.get(7), 1)
+    page.run("releaseObject(first)")
+
+    assert.equal(page.refs.get(7), 1, "the old proxy gave back the next context's reference")
+    assert.equal(page.run("CS.Probe.Next.Instance === next"), true, "the next context's proxy was dropped from its cache")
+    page.dispose()
+    assert.equal(page.refs.get(7), 0)
+})
+
+test("a copy of a proxy's target gives back nothing", () => {
+    const page = pageRealm()
+    page.create()
+    page.run("globalThis.first = CS.Probe.First.Instance")
+    page.run("releaseObject({ ...first.__csTarget })")
+
+    assert.equal(page.refs.get(7), 1, "the copy gave back the proxy's reference")
+    page.run("first.release()")
+    assert.equal(page.refs.get(7), 0)
+    page.dispose()
+    assert.equal(page.refs.get(7), 0)
 })
